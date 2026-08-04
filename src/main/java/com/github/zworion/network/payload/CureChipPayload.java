@@ -5,16 +5,13 @@ import com.github.zworion.chip.menu.ChipEditorMenu;
 import com.github.zworion.chip.model.BurnReason;
 import com.github.zworion.chip.model.ChipSnapshot;
 import com.github.zworion.chip.model.ChipStatus;
-import com.github.zworion.chip.model.ChipValidationResult;
 import com.github.zworion.chip.model.FaceConfig;
 import com.github.zworion.chip.model.FaceMode;
+import com.github.zworion.chip.service.ChipConfigurationValidation;
+import com.github.zworion.chip.service.ChipConfigurationValidator;
 import com.github.zworion.chip.service.CureMaterialCost;
 import com.github.zworion.chip.service.CuringCosts;
 import com.github.zworion.chip.service.LifetimeBurnPolicy;
-import com.github.zworion.logic.DefaultLogicGraphEngine;
-import com.github.zworion.logic.LogicGraphEngine;
-import com.github.zworion.logic.model.LogicGraph;
-import com.github.zworion.logic.validation.ValidationResult;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.Direction;
@@ -77,11 +74,6 @@ public record CureChipPayload(
             CureChipPayload::write,
             CureChipPayload::read
     );
-
-    /**
-     * 逻辑图校验和复杂度计算服务。
-     */
-    private static final LogicGraphEngine LOGIC_ENGINE = new DefaultLogicGraphEngine();
 
     /**
      * 将 payload 写入网络缓冲区。
@@ -178,8 +170,8 @@ public record CureChipPayload(
             return;
         }
 
-        SealValidation validation = validateSeal(current, payload);
-        if (!validation.errors().isEmpty()) {
+        ChipConfigurationValidation validation = ChipConfigurationValidator.validate(current, payload.name, payload.threshold, payload.faceConfig, current.graph());
+        if (!validation.valid()) {
             fail(serverPlayer, "message.chipforge.chip.cure_failed.reason", validation.errors().getFirst());
             return;
         }
@@ -224,37 +216,6 @@ public record CureChipPayload(
             return sealed;
         }
         return sealed.burnt(BurnReason.LIFETIME);
-    }
-
-    /**
-     * 校验固化请求并构造待固化草稿快照。
-     *
-     * @param current 服务端当前芯片快照。
-     * @param payload 客户端提交的固化请求。
-     * @return 包含草稿快照、复杂度和错误信息的校验结果。
-     */
-    private static SealValidation validateSeal(ChipSnapshot current, CureChipPayload payload) {
-        if (!ChipSnapshot.isThresholdInRange(payload.threshold)) {
-            return SealValidation.failed(current, "阈值必须在 0-15 之间");
-        }
-
-        ChipSnapshot draft = current.withDraftData(payload.name, payload.threshold, payload.faceConfig, current.graph());
-        ChipValidationResult chipValidation = draft.validateEditableConfiguration();
-        if (!chipValidation.valid()) {
-            return SealValidation.failed(draft, chipValidation.errors());
-        }
-
-        LogicGraph graph = draft.graph();
-        ValidationResult graphValidation = LOGIC_ENGINE.validate(graph, draft.faceConfig());
-        if (!graphValidation.valid()) {
-            return SealValidation.failed(draft, graphValidation.errors());
-        }
-
-        int complexity = LOGIC_ENGINE.complexityOf(graph);
-        if (complexity > draft.tier().complexityLimit()) {
-            return SealValidation.failed(draft, "复杂度不能超过芯片等级上限");
-        }
-        return new SealValidation(draft, complexity, List.of());
     }
 
     /**
@@ -398,38 +359,4 @@ public record CureChipPayload(
         return TYPE;
     }
 
-    /**
-     * 固化校验内部结果。
-     *
-     * @param draft 已合并客户端草稿字段的待固化快照。
-     * @param complexity 逻辑图复杂度。
-     * @param errors 校验错误列表；空列表代表可以继续执行材料校验。
-     */
-    private record SealValidation(
-            ChipSnapshot draft,
-            int complexity,
-            List<String> errors
-    ) {
-        /**
-         * 创建失败结果。
-         *
-         * @param draft 当前草稿快照。
-         * @param error 单条错误信息。
-         * @return 失败的固化校验结果。
-         */
-        private static SealValidation failed(ChipSnapshot draft, String error) {
-            return failed(draft, List.of(error));
-        }
-
-        /**
-         * 创建失败结果。
-         *
-         * @param draft 当前草稿快照。
-         * @param errors 错误信息列表。
-         * @return 失败的固化校验结果。
-         */
-        private static SealValidation failed(ChipSnapshot draft, List<String> errors) {
-            return new SealValidation(draft, 0, errors);
-        }
-    }
 }

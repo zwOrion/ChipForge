@@ -2,15 +2,12 @@ package com.github.zworion.network.payload;
 
 import com.github.zworion.chip.block.LogicChipBlockEntity;
 import com.github.zworion.chip.menu.ChipEditorMenu;
+import com.github.zworion.chip.service.ChipConfigurationValidation;
+import com.github.zworion.chip.service.ChipConfigurationValidator;
 import com.github.zworion.chip.model.ChipSnapshot;
 import com.github.zworion.chip.model.ChipStatus;
-import com.github.zworion.chip.model.ChipValidationResult;
 import com.github.zworion.chip.model.FaceConfig;
 import com.github.zworion.chip.model.FaceMode;
-import com.github.zworion.logic.DefaultLogicGraphEngine;
-import com.github.zworion.logic.LogicGraphEngine;
-import com.github.zworion.logic.model.LogicGraph;
-import com.github.zworion.logic.validation.ValidationResult;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -24,7 +21,6 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 import java.util.EnumMap;
-import java.util.List;
 
 import static com.github.zworion.ChipForge.MODID;
 
@@ -71,13 +67,6 @@ public record SaveDraftPayload(
             SaveDraftPayload::write,
             SaveDraftPayload::read
     );
-
-    /**
-     * 逻辑图执行和校验服务。
-     *
-     * <p>保存草稿只需要校验图结构与复杂度，不访问世界状态，因此可以复用纯 Java 引擎。</p>
-     */
-    private static final LogicGraphEngine LOGIC_ENGINE = new DefaultLogicGraphEngine();
 
     /**
      * 将 payload 写入网络缓冲区。
@@ -176,44 +165,15 @@ public record SaveDraftPayload(
             return;
         }
 
-        List<String> validationErrors = validateDraft(current, payload);
-        if (!validationErrors.isEmpty()) {
-            fail(serverPlayer, "message.chipforge.chip.save_failed.reason", validationErrors.getFirst());
+        ChipConfigurationValidation validation = ChipConfigurationValidator.validate(current, payload.name, payload.threshold, payload.faceConfig, current.graph());
+        if (!validation.valid()) {
+            fail(serverPlayer, "message.chipforge.chip.save_failed.reason", validation.errors().getFirst());
             return;
         }
 
-        chipBlockEntity.setSnapshot(current.withDraftData(payload.name, payload.threshold, payload.faceConfig, current.graph()));
+        chipBlockEntity.setSnapshot(validation.draft());
         serverPlayer.closeContainer();
         serverPlayer.sendSystemMessage(Component.translatable("message.chipforge.chip.saved"));
-    }
-
-    /**
-     * 校验草稿保存请求。
-     *
-     * @param current 服务端当前芯片快照。
-     * @param payload 客户端提交的保存请求。
-     * @return 空列表代表校验通过；否则包含可展示给玩家的首要失败原因。
-     */
-    private static List<String> validateDraft(ChipSnapshot current, SaveDraftPayload payload) {
-        if (!ChipSnapshot.isThresholdInRange(payload.threshold)) {
-            return List.of("阈值必须在 0-15 之间");
-        }
-
-        ChipValidationResult chipValidation = current.withDraftData(payload.name, payload.threshold, payload.faceConfig, current.graph())
-                .validateEditableConfiguration();
-        if (!chipValidation.valid()) {
-            return chipValidation.errors();
-        }
-
-        LogicGraph graph = current.graph();
-        ValidationResult graphValidation = LOGIC_ENGINE.validate(graph, payload.faceConfig);
-        if (!graphValidation.valid()) {
-            return graphValidation.errors();
-        }
-        if (LOGIC_ENGINE.complexityOf(graph) > current.tier().complexityLimit()) {
-            return List.of("复杂度不能超过芯片等级上限");
-        }
-        return List.of();
     }
 
     /**
