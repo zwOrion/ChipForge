@@ -7,6 +7,7 @@ import com.github.zworion.chip.model.FaceConfig;
 import com.github.zworion.chip.model.FaceMode;
 import com.github.zworion.chip.model.ChipStatus;
 import com.github.zworion.logic.model.ElementType;
+import com.github.zworion.logic.model.LogicElement;
 import com.github.zworion.logic.model.LogicGraph;
 import com.github.zworion.network.payload.CureChipPayload;
 import com.github.zworion.network.payload.SaveDraftPayload;
@@ -26,6 +27,7 @@ import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * 芯片编辑器最小客户端界面。
@@ -37,12 +39,12 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     /**
      * 当前占位 GUI 宽度。
      */
-    private static final int PANEL_WIDTH = 260;
+    private static final int PANEL_WIDTH = 430;
 
     /**
      * 当前占位 GUI 高度。
      */
-    private static final int PANEL_HEIGHT = 280;
+    private static final int PANEL_HEIGHT = 300;
 
     /**
      * 顶部基础信息区左侧内边距。
@@ -90,6 +92,60 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * 元件库选中状态边框颜色。
      */
     private static final int SELECTED_ELEMENT_COLOR = 0xFFFFD54F;
+
+    /**
+     * 中央画布左上角 X 坐标，使用面板相对坐标。
+     */
+    private static final int CANVAS_LEFT = 128;
+
+    /**
+     * 中央画布左上角 Y 坐标，使用面板相对坐标。
+     */
+    private static final int CANVAS_TOP = 126;
+
+    /**
+     * 画布网格行列数量。
+     *
+     * <p>需求指定 v0.1.0 编辑器中央区域为 8x8 画布，因此该值参与坐标映射和网格绘制，后续不应随意修改。</p>
+     */
+    private static final int CANVAS_GRID_SIZE = 8;
+
+    /**
+     * 画布单格像素尺寸。
+     *
+     * <p>16 像素可以容纳短元件名，同时让 8x8 画布在当前 Minecraft GUI 中保持紧凑。</p>
+     */
+    private static final int CANVAS_CELL_SIZE = 16;
+
+    /**
+     * 画布完整像素尺寸。
+     */
+    private static final int CANVAS_SIZE = CANVAS_GRID_SIZE * CANVAS_CELL_SIZE;
+
+    /**
+     * 画布背景色。
+     */
+    private static final int CANVAS_BACKGROUND_COLOR = 0xFF15171A;
+
+    /**
+     * 画布网格线颜色。
+     */
+    private static final int CANVAS_GRID_COLOR = 0xFF3C4043;
+
+    /**
+     * 画布悬停格颜色。
+     */
+    private static final int CANVAS_HOVER_COLOR = 0x55FFD54F;
+
+    /**
+     * 画布内元件占位块颜色。
+     */
+    private static final int CANVAS_ELEMENT_COLOR = 0xFF1976D2;
+
+    /**
+     * 画布内元件边框颜色。
+     */
+    private static final int CANVAS_ELEMENT_BORDER_COLOR = 0xFF90CAF9;
 
     /**
      * 输入面显示颜色。
@@ -244,12 +300,12 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         draftFaceConfig = menu.faceConfig();
         draftGraph = menu.graph();
 
-        nameEditBox = new EditBox(font, leftPos + 54, topPos + 28, 190, 18, Component.translatable("screen.chipforge.chip.name_input"));
+        nameEditBox = new EditBox(font, leftPos + 54, topPos + 28, 250, 18, Component.translatable("screen.chipforge.chip.name_input"));
         nameEditBox.setMaxLength(MAX_NAME_LENGTH);
         nameEditBox.setValue(menu.chipName());
         addRenderableWidget(nameEditBox);
 
-        addRenderableWidget(new ThresholdSlider(leftPos + 54, topPos + 54, 190, 18, draftThreshold));
+        addRenderableWidget(new ThresholdSlider(leftPos + 54, topPos + 54, 250, 18, draftThreshold));
 
         int index = 0;
         for (Direction direction : Direction.values()) {
@@ -420,6 +476,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         super.render(graphics, mouseX, mouseY, partialTick);
         renderFaceModeIndicators(graphics);
         renderElementPaletteSelection(graphics);
+        renderCanvasHover(graphics, mouseX, mouseY);
         renderTooltip(graphics, mouseX, mouseY);
     }
 
@@ -438,6 +495,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         graphics.fill(leftPos, topPos + imageHeight - 1, leftPos + imageWidth, topPos + imageHeight, BORDER_COLOR);
         graphics.fill(leftPos, topPos, leftPos + 1, topPos + imageHeight, BORDER_COLOR);
         graphics.fill(leftPos + imageWidth - 1, topPos, leftPos + imageWidth, topPos + imageHeight, BORDER_COLOR);
+        renderCanvas(graphics);
     }
 
     /**
@@ -473,6 +531,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.complexity", menu.complexity(), menu.tier().complexityLimit()), 118, 77, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.faces"), CONTENT_LEFT, 84, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.elements"), PALETTE_LEFT, 116, MUTED_TEXT_COLOR, false);
+        graphics.drawString(font, Component.translatable("screen.chipforge.chip.canvas"), CANVAS_LEFT, 116, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.cure_count", menu.cureCount()), 12, imageHeight - 22, MUTED_TEXT_COLOR, false);
     }
 
@@ -542,6 +601,121 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         if (button != null) {
             graphics.renderOutline(button.getX() - 1, button.getY() - 1, button.getWidth() + 2, button.getHeight() + 2, SELECTED_ELEMENT_COLOR);
         }
+    }
+
+    /**
+     * 绘制中央 8x8 画布。
+     *
+     * <p>当前画布只负责展示网格和已有元件位置。后续点击放置、拖拽移动和连线操作会复用这里的坐标体系，
+     * 保证视觉网格和逻辑图中的 x/y 坐标一致。</p>
+     *
+     * @param graphics GUI 绘制上下文。
+     */
+    private void renderCanvas(GuiGraphics graphics) {
+        if (menu.status() != ChipStatus.DRAFT) {
+            return;
+        }
+
+        int x = leftPos + CANVAS_LEFT;
+        int y = topPos + CANVAS_TOP;
+        graphics.fill(x, y, x + CANVAS_SIZE, y + CANVAS_SIZE, CANVAS_BACKGROUND_COLOR);
+        for (int index = 0; index <= CANVAS_GRID_SIZE; index++) {
+            int lineOffset = index * CANVAS_CELL_SIZE;
+            graphics.fill(x + lineOffset, y, x + lineOffset + 1, y + CANVAS_SIZE, CANVAS_GRID_COLOR);
+            graphics.fill(x, y + lineOffset, x + CANVAS_SIZE, y + lineOffset + 1, CANVAS_GRID_COLOR);
+        }
+        renderCanvasElements(graphics, x, y);
+    }
+
+    /**
+     * 绘制逻辑图中已经存在的元件占位块。
+     *
+     * <p>该阶段还没有完整元件皮肤和端口绘制，只用紧凑色块证明图中 x/y 坐标已经映射到中央画布。
+     * 超出 8x8 范围的历史或异常数据不绘制，避免破坏界面布局。</p>
+     *
+     * @param graphics GUI 绘制上下文。
+     * @param canvasX 画布绝对 X 坐标。
+     * @param canvasY 画布绝对 Y 坐标。
+     */
+    private void renderCanvasElements(GuiGraphics graphics, int canvasX, int canvasY) {
+        for (LogicElement element : draftGraph.elements()) {
+            if (!isCanvasCoordinate(element.x()) || !isCanvasCoordinate(element.y())) {
+                continue;
+            }
+            int elementX = canvasX + element.x() * CANVAS_CELL_SIZE + 2;
+            int elementY = canvasY + element.y() * CANVAS_CELL_SIZE + 2;
+            int elementSize = CANVAS_CELL_SIZE - 4;
+            graphics.fill(elementX, elementY, elementX + elementSize, elementY + elementSize, CANVAS_ELEMENT_COLOR);
+            graphics.renderOutline(elementX, elementY, elementSize, elementSize, CANVAS_ELEMENT_BORDER_COLOR);
+            graphics.drawCenteredString(font, elementAbbreviation(element.type()), elementX + elementSize / 2, elementY + 4, TEXT_COLOR);
+        }
+    }
+
+    /**
+     * 绘制鼠标悬停格并显示坐标提示。
+     *
+     * @param graphics GUI 绘制上下文。
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     */
+    private void renderCanvasHover(GuiGraphics graphics, int mouseX, int mouseY) {
+        Optional<CanvasCell> hoveredCell = canvasCellAt(mouseX, mouseY);
+        if (hoveredCell.isEmpty()) {
+            return;
+        }
+        CanvasCell cell = hoveredCell.get();
+        int x = leftPos + CANVAS_LEFT + cell.x() * CANVAS_CELL_SIZE;
+        int y = topPos + CANVAS_TOP + cell.y() * CANVAS_CELL_SIZE;
+        graphics.fill(x + 1, y + 1, x + CANVAS_CELL_SIZE, y + CANVAS_CELL_SIZE, CANVAS_HOVER_COLOR);
+        graphics.renderOutline(x, y, CANVAS_CELL_SIZE + 1, CANVAS_CELL_SIZE + 1, SELECTED_ELEMENT_COLOR);
+        graphics.setTooltipForNextFrame(font, Component.translatable("screen.chipforge.chip.canvas_cell", cell.x(), cell.y()), mouseX, mouseY);
+    }
+
+    /**
+     * 将鼠标坐标转换为画布格坐标。
+     *
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     * @return 鼠标位于 8x8 画布内时返回格坐标，否则返回空。
+     */
+    private Optional<CanvasCell> canvasCellAt(int mouseX, int mouseY) {
+        int canvasX = leftPos + CANVAS_LEFT;
+        int canvasY = topPos + CANVAS_TOP;
+        if (mouseX < canvasX || mouseY < canvasY || mouseX >= canvasX + CANVAS_SIZE || mouseY >= canvasY + CANVAS_SIZE) {
+            return Optional.empty();
+        }
+        return Optional.of(new CanvasCell((mouseX - canvasX) / CANVAS_CELL_SIZE, (mouseY - canvasY) / CANVAS_CELL_SIZE));
+    }
+
+    /**
+     * 判断逻辑图坐标是否位于当前 8x8 画布范围内。
+     *
+     * @param coordinate 待检查的 x 或 y 坐标。
+     * @return 坐标在 0-7 之间时返回 true。
+     */
+    private static boolean isCanvasCoordinate(int coordinate) {
+        return coordinate >= 0 && coordinate < CANVAS_GRID_SIZE;
+    }
+
+    /**
+     * 获取元件在画布中的短标签。
+     *
+     * @param elementType 元件类型。
+     * @return 不超过两三个字符的显示文本，避免挤出单格。
+     */
+    private static String elementAbbreviation(ElementType elementType) {
+        return switch (elementType) {
+            case AND -> "A";
+            case OR -> "O";
+            case NOT -> "N";
+            case NAND -> "NA";
+            case NOR -> "NO";
+            case XOR -> "X";
+            case ADD -> "+";
+            case SUB -> "-";
+            case CMP -> "C";
+            case MAP -> "M";
+        };
     }
 
     /**
@@ -679,5 +853,16 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      */
     private static int thresholdFromSliderValue(double value) {
         return Mth.clamp((int) Math.round(value * 15.0D), 0, 15);
+    }
+
+    /**
+     * 画布格坐标。
+     *
+     * <p>坐标使用逻辑图内部的 0-7 网格坐标，而不是屏幕像素坐标，避免后续画布缩放或平移时污染领域模型。</p>
+     *
+     * @param x 画布横向格坐标。
+     * @param y 画布纵向格坐标。
+     */
+    private record CanvasCell(int x, int y) {
     }
 }

@@ -19,6 +19,8 @@
   "screen.chipforge.chip.face_button": "%s: %s",
   "screen.chipforge.chip.elements": "Elements",
   "screen.chipforge.chip.element_tooltip": "%s, complexity +%s",
+  "screen.chipforge.chip.canvas": "Canvas",
+  "screen.chipforge.chip.canvas_cell": "Cell: %s, %s",
   "chipforge.logic.element.and": "AND",
   "chipforge.logic.element.or": "OR",
   "chipforge.logic.element.not": "NOT",

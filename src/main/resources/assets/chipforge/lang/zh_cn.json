@@ -19,6 +19,8 @@
   "screen.chipforge.chip.face_button": "%s：%s",
   "screen.chipforge.chip.elements": "元件",
   "screen.chipforge.chip.element_tooltip": "%s，复杂度 +%s",
+  "screen.chipforge.chip.canvas": "画布",
+  "screen.chipforge.chip.canvas_cell": "格子：%s, %s",
   "chipforge.logic.element.and": "与",
   "chipforge.logic.element.or": "或",
   "chipforge.logic.element.not": "非",
