@@ -3,5 +3,17 @@
   "block.chipforge.basic_logic_chip": "Basic Logic Chip",
   "block.chipforge.advanced_logic_chip": "Advanced Logic Chip",
   "block.chipforge.elite_logic_chip": "Elite Logic Chip",
-  "item.chipforge.architect_goggles": "Architect Goggles"
+  "item.chipforge.architect_goggles": "Architect Goggles",
+  "screen.chipforge.chip_editor": "Chip Editor",
+  "screen.chipforge.chip_viewer": "Chip Viewer",
+  "screen.chipforge.chip.name": "Name: %s",
+  "screen.chipforge.chip.tier": "Tier: %s",
+  "screen.chipforge.chip.status": "Status: %s",
+  "screen.chipforge.chip.threshold": "Threshold: %s",
+  "screen.chipforge.chip.cure_count": "Cures: %s",
+  "chipforge.chip.status.draft": "Draft",
+  "chipforge.chip.status.sealed": "Sealed",
+  "chipforge.chip.status.burnt": "Burnt",
+  "button.chipforge.chip.adjust": "Adjust",
+  "message.chipforge.chip.adjusted": "Chip returned to draft mode"
 }

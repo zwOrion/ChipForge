@@ -1,14 +1,26 @@
 package com.github.zworion.chip.block;
 
+import com.github.zworion.chip.menu.ChipEditorMenu;
+import com.github.zworion.chip.model.ChipSnapshot;
+import com.github.zworion.chip.model.ChipStatus;
 import com.github.zworion.chip.model.ChipTier;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BaseEntityBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.phys.BlockHitResult;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -73,6 +85,93 @@ public final class LogicChipBlock extends BaseEntityBlock {
     @Override
     public @Nullable BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
         return new LogicChipBlockEntity(pos, state);
+    }
+
+    /**
+     * 处理玩家右键芯片方块。
+     *
+     * <p>草稿芯片打开编辑入口，已固化芯片打开查看入口，熔毁芯片不响应。
+     * 当前阶段 GUI 只是状态交互骨架，完整编辑画布和保存/固化动作会在后续阶段实现。</p>
+     *
+     * @param stack 玩家手持物品。
+     * @param state 当前方块状态。
+     * @param level 当前世界。
+     * @param pos 方块坐标。
+     * @param player 交互玩家。
+     * @param hand 交互手。
+     * @param hit 命中信息。
+     * @return 已处理时返回成功；熔毁或目标异常时交给后续交互处理。
+     */
+    @Override
+    protected InteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+        return handleChipUse(level, pos, player);
+    }
+
+    /**
+     * 处理玩家空手右键芯片方块。
+     *
+     * @param state 当前方块状态。
+     * @param level 当前世界。
+     * @param pos 方块坐标。
+     * @param player 交互玩家。
+     * @param hit 命中信息。
+     * @return 已处理时返回成功；熔毁或目标异常时交给后续交互处理。
+     */
+    @Override
+    protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+        return handleChipUse(level, pos, player);
+    }
+
+    /**
+     * 执行芯片右键交互的公共逻辑。
+     *
+     * @param level 当前世界。
+     * @param pos 方块坐标。
+     * @param player 交互玩家。
+     * @return 已处理时返回成功；熔毁或目标异常时交给后续交互处理。
+     */
+    private static InteractionResult handleChipUse(Level level, BlockPos pos, Player player) {
+        if (level.isClientSide()) {
+            return InteractionResult.SUCCESS;
+        }
+        if (!(level.getBlockEntity(pos) instanceof LogicChipBlockEntity chipBlockEntity)) {
+            return InteractionResult.PASS;
+        }
+        ChipSnapshot snapshot = chipBlockEntity.snapshot();
+        if (snapshot.status() == ChipStatus.BURNT) {
+            return InteractionResult.PASS;
+        }
+        if (player instanceof ServerPlayer serverPlayer) {
+            openChipMenu(serverPlayer, pos, snapshot);
+        }
+        return InteractionResult.SUCCESS_SERVER;
+    }
+
+    /**
+     * 为指定玩家打开芯片菜单。
+     *
+     * @param player 服务端玩家。
+     * @param pos 芯片方块坐标。
+     * @param snapshot 当前芯片快照。
+     */
+    private static void openChipMenu(ServerPlayer player, BlockPos pos, ChipSnapshot snapshot) {
+        Component title = snapshot.status() == ChipStatus.DRAFT
+                ? Component.translatable("screen.chipforge.chip_editor")
+                : Component.translatable("screen.chipforge.chip_viewer");
+        player.openMenu(
+                new SimpleMenuProvider(
+                        (containerId, inventory, menuPlayer) -> ChipEditorMenu.server(containerId, inventory, pos, snapshot),
+                        title
+                ),
+                buffer -> {
+                    buffer.writeBlockPos(pos);
+                    buffer.writeEnum(snapshot.status());
+                    buffer.writeEnum(snapshot.tier());
+                    buffer.writeUtf(snapshot.name(), 64);
+                    buffer.writeVarInt(snapshot.threshold());
+                    buffer.writeVarInt(snapshot.cureCount());
+                }
+        );
     }
 
     /**

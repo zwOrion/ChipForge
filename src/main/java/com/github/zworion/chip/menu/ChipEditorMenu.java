@@ -1,0 +1,225 @@
+package com.github.zworion.chip.menu;
+
+import com.github.zworion.chip.block.LogicChipBlockEntity;
+import com.github.zworion.chip.model.ChipSnapshot;
+import com.github.zworion.chip.model.ChipStatus;
+import com.github.zworion.chip.model.ChipTier;
+import com.github.zworion.registry.ModMenus;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.entity.BlockEntity;
+
+/**
+ * 芯片编辑器最小菜单。
+ *
+ * <p>该菜单是 5.2 状态交互和 8.1 GUI 网络入口的基础骨架。当前只同步芯片位置、等级、状态、名称、
+ * 阈值和固化次数；完整逻辑图编辑、面配置同步和画布操作会在后续 8.x 阶段实现。</p>
+ */
+public final class ChipEditorMenu extends AbstractContainerMenu {
+    /**
+     * 调整按钮 ID。
+     *
+     * <p>客户端 Screen 点击“调整”按钮后通过原版菜单按钮通道发送该 ID，服务端在 clickMenuButton 中执行状态转换。</p>
+     */
+    public static final int ADJUST_BUTTON_ID = 1;
+
+    /**
+     * 芯片所在方块坐标。
+     *
+     * <p>服务端使用该坐标校验玩家仍在目标方块附近，并在调整按钮触发时重新读取 BlockEntity。</p>
+     */
+    private final BlockPos blockPos;
+
+    /**
+     * 打开菜单时同步到客户端的芯片状态。
+     */
+    private final ChipStatus status;
+
+    /**
+     * 打开菜单时同步到客户端的芯片等级。
+     */
+    private final ChipTier tier;
+
+    /**
+     * 打开菜单时同步到客户端的芯片名称。
+     */
+    private final String chipName;
+
+    /**
+     * 打开菜单时同步到客户端的全局阈值。
+     */
+    private final int threshold;
+
+    /**
+     * 打开菜单时同步到客户端的固化次数。
+     */
+    private final int cureCount;
+
+    /**
+     * 服务器侧创建菜单。
+     *
+     * @param containerId 容器同步 ID。
+     * @param inventory 玩家背包。
+     * @param blockPos 芯片方块坐标。
+     * @param snapshot 当前芯片快照。
+     * @return 服务端菜单实例。
+     */
+    public static ChipEditorMenu server(int containerId, Inventory inventory, BlockPos blockPos, ChipSnapshot snapshot) {
+        return new ChipEditorMenu(containerId, inventory, blockPos, snapshot.status(), snapshot.tier(), snapshot.name(), snapshot.threshold(), snapshot.cureCount());
+    }
+
+    /**
+     * 客户端从网络缓冲区创建菜单。
+     *
+     * @param containerId 容器同步 ID。
+     * @param inventory 玩家背包。
+     * @param buffer 服务端 openMenu 写入的初始化数据。
+     * @return 客户端菜单实例。
+     */
+    public static ChipEditorMenu fromNetwork(int containerId, Inventory inventory, RegistryFriendlyByteBuf buffer) {
+        return new ChipEditorMenu(
+                containerId,
+                inventory,
+                buffer.readBlockPos(),
+                buffer.readEnum(ChipStatus.class),
+                buffer.readEnum(ChipTier.class),
+                buffer.readUtf(64),
+                buffer.readVarInt(),
+                buffer.readVarInt()
+        );
+    }
+
+    /**
+     * 构造芯片编辑器菜单。
+     *
+     * @param containerId 容器同步 ID。
+     * @param inventory 玩家背包。
+     * @param blockPos 芯片方块坐标。
+     * @param status 芯片状态。
+     * @param tier 芯片等级。
+     * @param chipName 芯片名称。
+     * @param threshold 全局阈值。
+     * @param cureCount 固化次数。
+     */
+    private ChipEditorMenu(int containerId, Inventory inventory, BlockPos blockPos, ChipStatus status, ChipTier tier, String chipName, int threshold, int cureCount) {
+        super(ModMenus.CHIP_EDITOR.get(), containerId);
+        this.blockPos = blockPos;
+        this.status = status;
+        this.tier = tier;
+        this.chipName = chipName;
+        this.threshold = threshold;
+        this.cureCount = cureCount;
+    }
+
+    /**
+     * 获取芯片坐标。
+     *
+     * @return 方块坐标。
+     */
+    public BlockPos blockPos() {
+        return blockPos;
+    }
+
+    /**
+     * 获取打开菜单时的芯片状态。
+     *
+     * @return 芯片状态。
+     */
+    public ChipStatus status() {
+        return status;
+    }
+
+    /**
+     * 获取打开菜单时的芯片等级。
+     *
+     * @return 芯片等级。
+     */
+    public ChipTier tier() {
+        return tier;
+    }
+
+    /**
+     * 获取打开菜单时的芯片名称。
+     *
+     * @return 芯片名称。
+     */
+    public String chipName() {
+        return chipName;
+    }
+
+    /**
+     * 获取打开菜单时的全局阈值。
+     *
+     * @return 阈值。
+     */
+    public int threshold() {
+        return threshold;
+    }
+
+    /**
+     * 获取打开菜单时的固化次数。
+     *
+     * @return 固化次数。
+     */
+    public int cureCount() {
+        return cureCount;
+    }
+
+    /**
+     * 当前菜单没有物品槽，因此 Shift 点击不移动任何物品。
+     *
+     * @param player 触发玩家。
+     * @param index 槽位索引。
+     * @return 始终返回空物品栈。
+     */
+    @Override
+    public ItemStack quickMoveStack(Player player, int index) {
+        return ItemStack.EMPTY;
+    }
+
+    /**
+     * 校验玩家是否仍可操作目标芯片。
+     *
+     * @param player 当前玩家。
+     * @return 目标方块仍是逻辑芯片 BlockEntity 且玩家距离不超过 8 格时返回 true。
+     */
+    @Override
+    public boolean stillValid(Player player) {
+        if (player.distanceToSqr(blockPos.getCenter()) > 64.0D) {
+            return false;
+        }
+        return player.level().getBlockEntity(blockPos) instanceof LogicChipBlockEntity;
+    }
+
+    /**
+     * 处理菜单按钮点击。
+     *
+     * <p>当前只支持已固化芯片的“调整”按钮。调整成功后关闭旧菜单，玩家再次右键会进入草稿编辑入口。</p>
+     *
+     * @param player 触发玩家。
+     * @param id 按钮 ID。
+     * @return 按钮被处理时返回 true。
+     */
+    @Override
+    public boolean clickMenuButton(Player player, int id) {
+        if (id != ADJUST_BUTTON_ID || status != ChipStatus.SEALED) {
+            return false;
+        }
+        BlockEntity blockEntity = player.level().getBlockEntity(blockPos);
+        if (!(blockEntity instanceof LogicChipBlockEntity chipBlockEntity)) {
+            return false;
+        }
+        chipBlockEntity.setSnapshot(chipBlockEntity.snapshot().adjusted());
+        if (player instanceof ServerPlayer serverPlayer) {
+            serverPlayer.closeContainer();
+            serverPlayer.sendSystemMessage(Component.translatable("message.chipforge.chip.adjusted"));
+        }
+        return true;
+    }
+}

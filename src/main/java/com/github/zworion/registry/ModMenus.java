@@ -1,8 +1,11 @@
 package com.github.zworion.registry;
 
+import com.github.zworion.chip.menu.ChipEditorMenu;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.inventory.MenuType;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.common.extensions.IMenuTypeExtension;
+import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
 import static com.github.zworion.ChipForge.MODID;
@@ -17,6 +20,17 @@ public final class ModMenus {
      * ChipForge 命名空间下的 MenuType 延迟注册器。
      */
     public static final DeferredRegister<MenuType<?>> MENU_TYPES = DeferredRegister.create(Registries.MENU, MODID);
+
+    /**
+     * 芯片编辑器/查看器菜单类型。
+     *
+     * <p>当前 v0.1.0 先使用同一个 MenuType 承载草稿编辑入口和已固化查看入口；
+     * 具体可编辑能力由同步的 ChipStatus 决定。</p>
+     */
+    public static final DeferredHolder<MenuType<?>, MenuType<ChipEditorMenu>> CHIP_EDITOR = MENU_TYPES.register(
+            "chip_editor",
+            () -> IMenuTypeExtension.create(ChipEditorMenu::fromNetwork)
+    );
 
     /**
      * 注册类不允许实例化。
