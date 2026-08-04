@@ -87,7 +87,7 @@ public final class LogicChipBlockEntity extends BlockEntity {
      */
     public LogicChipBlockEntity(BlockPos pos, BlockState blockState) {
         super(typeFor(blockState), pos, blockState);
-        this.snapshot = ChipSnapshot.newDraft(tierFor(blockState));
+        applySnapshot(ChipSnapshot.newDraft(tierFor(blockState)), false);
     }
 
     /**
@@ -105,12 +105,27 @@ public final class LogicChipBlockEntity extends BlockEntity {
      * @param snapshot 新的芯片静态配置。
      */
     public void setSnapshot(ChipSnapshot snapshot) {
-        this.snapshot = snapshot;
+        applySnapshot(snapshot, true);
+    }
+
+    /**
+     * 将芯片静态快照转换并应用到当前 BlockEntity 运行态。
+     *
+     * <p>ChipSnapshot 不携带红石输出、输入基线和频率窗口。每次应用新快照时都必须丢弃这些派生运行态，
+     * 避免调整、重新固化、从物品放置或从 NBT 加载时沿用旧输出。</p>
+     *
+     * @param snapshot 要应用的芯片静态快照。
+     * @param markChanged 是否调用 setChanged；构造和加载阶段由 Minecraft 生命周期负责，普通服务端操作需要主动标记。
+     */
+    private void applySnapshot(ChipSnapshot snapshot, boolean markChanged) {
+        ChipBlockEntityState state = ChipBlockEntityState.fromSnapshot(snapshot);
+        this.snapshot = state.snapshot();
+        currentOutput = state.currentOutput();
         resetRuntimePulseState();
-        if (snapshot.status() != ChipStatus.SEALED) {
-            currentOutput = SignalVector.zero();
+        inputBaselineReady = state.inputBaselineReady();
+        if (markChanged) {
+            setChanged();
         }
-        setChanged();
     }
 
     /**
@@ -208,10 +223,7 @@ public final class LogicChipBlockEntity extends BlockEntity {
      * @return 始终返回 true，提示方块层通知邻居和客户端刷新输出状态。
      */
     private boolean burn(BurnReason reason) {
-        snapshot = snapshot.burnt(reason);
-        currentOutput = SignalVector.zero();
-        resetRuntimePulseState();
-        setChanged();
+        applySnapshot(snapshot.burnt(reason), true);
         return true;
     }
 
@@ -305,9 +317,7 @@ public final class LogicChipBlockEntity extends BlockEntity {
     @Override
     protected void loadAdditional(ValueInput input) {
         super.loadAdditional(input);
-        snapshot = ChipNbtCodec.readOrNewDraft(input, tierFor(getBlockState()));
-        currentOutput = SignalVector.zero();
-        resetRuntimePulseState();
+        applySnapshot(ChipNbtCodec.readOrNewDraft(input, tierFor(getBlockState())), false);
     }
 
     /**
