@@ -4,15 +4,20 @@ import com.github.zworion.chip.menu.ChipEditorMenu;
 import com.github.zworion.chip.model.ChipSnapshot;
 import com.github.zworion.chip.model.ChipStatus;
 import com.github.zworion.chip.model.ChipTier;
+import com.github.zworion.chip.codec.ChipNbtCodec;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.stats.Stats;
+import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BaseEntityBlock;
@@ -20,6 +25,7 @@ import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.phys.BlockHitResult;
 import org.jetbrains.annotations.Nullable;
 
@@ -37,6 +43,13 @@ public final class LogicChipBlock extends BaseEntityBlock {
      * Minecraft 方块基类约束。真正的等级来源仍以注册出的具体方块实例为准。</p>
      */
     public static final MapCodec<LogicChipBlock> CODEC = simpleCodec(properties -> new LogicChipBlock(ChipTier.BASIC, properties));
+
+    /**
+     * 挖掘方块时给玩家增加的饥饿消耗。
+     *
+     * <p>保持与原版 Block.playerDestroy 默认实现一致，只替换掉落物生成逻辑，不改变挖掘消耗体验。</p>
+     */
+    private static final float DEFAULT_MINING_EXHAUSTION = 0.005F;
 
     /**
      * 该方块代表的芯片等级。
@@ -172,6 +185,81 @@ public final class LogicChipBlock extends BaseEntityBlock {
                     buffer.writeVarInt(snapshot.cureCount());
                 }
         );
+    }
+
+    /**
+     * 玩家成功采集芯片方块后的掉落逻辑。
+     *
+     * <p>草稿和已固化芯片掉落携带 BlockEntity 数据的芯片方块物品，确保内部逻辑、名称、阈值和面配置不丢失。
+     * 熔毁芯片当前阶段临时掉落少量基础材料；v1.0 回收站完成后，这条临时材料掉落应移除，改为让玩家通过回收站处理熔毁芯片。</p>
+     *
+     * @param level 当前世界。
+     * @param player 采集玩家。
+     * @param pos 方块坐标。
+     * @param state 当前方块状态。
+     * @param blockEntity 被采集方块的 BlockEntity。
+     * @param tool 玩家使用的工具。
+     */
+    @Override
+    public void playerDestroy(Level level, Player player, BlockPos pos, BlockState state, @Nullable BlockEntity blockEntity, ItemStack tool) {
+        player.awardStat(Stats.BLOCK_MINED.get(this));
+        player.causeFoodExhaustion(DEFAULT_MINING_EXHAUSTION);
+        if (level.isClientSide()) {
+            return;
+        }
+        if (!(blockEntity instanceof LogicChipBlockEntity chipBlockEntity)) {
+            popResource(level, pos, new ItemStack(this));
+            return;
+        }
+        ChipSnapshot snapshot = chipBlockEntity.snapshot();
+        if (snapshot.status() == ChipStatus.BURNT) {
+            dropBurntMaterials(level, pos, snapshot.tier());
+            return;
+        }
+        popResource(level, pos, chipItemWithSnapshot(level, chipBlockEntity, snapshot));
+    }
+
+    /**
+     * 创建携带芯片静态配置的方块物品。
+     *
+     * @param level 当前世界，用于提供注册表上下文。
+     * @param blockEntity 芯片 BlockEntity，用于取得正确的 BlockEntityType。
+     * @param snapshot 要保存进物品数据组件的芯片快照。
+     * @return 携带 BlockEntity 数据的芯片方块物品。
+     */
+    private ItemStack chipItemWithSnapshot(Level level, LogicChipBlockEntity blockEntity, ChipSnapshot snapshot) {
+        ItemStack stack = new ItemStack(this);
+        TagValueOutput output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, level.registryAccess());
+        output.store(ChipNbtCodec.write(snapshot));
+        BlockItem.setBlockEntityData(stack, blockEntity.getType(), output);
+        return stack;
+    }
+
+    /**
+     * 熔毁芯片临时材料掉落。
+     *
+     * <p>该逻辑只是 v0.1.0 在回收站尚未实现前的兜底反馈。回收站完成后，熔毁芯片应作为回收输入，
+     * 不再通过挖掘直接返还材料。</p>
+     *
+     * @param level 当前世界。
+     * @param pos 方块坐标。
+     * @param tier 熔毁前芯片等级。
+     */
+    private static void dropBurntMaterials(Level level, BlockPos pos, ChipTier tier) {
+        switch (tier) {
+            case BASIC -> {
+                popResource(level, pos, new ItemStack(Items.REDSTONE, 1));
+                popResource(level, pos, new ItemStack(Items.COPPER_NUGGET, 2));
+            }
+            case ADVANCED -> {
+                popResource(level, pos, new ItemStack(Items.REDSTONE, 2));
+                popResource(level, pos, new ItemStack(Items.IRON_NUGGET, 2));
+            }
+            case ELITE -> {
+                popResource(level, pos, new ItemStack(Items.REDSTONE, 3));
+                popResource(level, pos, new ItemStack(Items.GOLD_NUGGET, 2));
+            }
+        }
     }
 
     /**
