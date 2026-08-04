@@ -20,6 +20,7 @@
   "screen.chipforge.chip.elements": "Elements",
   "screen.chipforge.chip.element_tooltip": "%s, complexity +%s",
   "screen.chipforge.chip.canvas": "Canvas",
+  "screen.chipforge.chip.canvas_zoom": "%s%%",
   "screen.chipforge.chip.canvas_cell": "Cell: %s, %s",
   "screen.chipforge.chip.input_pins": "Input",
   "screen.chipforge.chip.output_pins": "Output",

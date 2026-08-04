@@ -20,6 +20,7 @@
   "screen.chipforge.chip.elements": "元件",
   "screen.chipforge.chip.element_tooltip": "%s，复杂度 +%s",
   "screen.chipforge.chip.canvas": "画布",
+  "screen.chipforge.chip.canvas_zoom": "%s%%",
   "screen.chipforge.chip.canvas_cell": "格子：%s, %s",
   "screen.chipforge.chip.input_pins": "输入",
   "screen.chipforge.chip.output_pins": "输出",

@@ -282,6 +282,32 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     private static final int CANVAS_SIZE = CANVAS_GRID_SIZE * CANVAS_CELL_SIZE;
 
     /**
+     * 画布最小缩放百分比。
+     *
+     * <p>50% 时每个逻辑格为 8 像素，可以在固定 128 像素画布窗口中看到更大范围的逻辑图。</p>
+     */
+    private static final int MIN_CANVAS_ZOOM_PERCENT = 50;
+
+    /**
+     * 画布最大缩放百分比。
+     *
+     * <p>200% 时每个逻辑格为 32 像素，适合后续进行端口连线和精细选择。</p>
+     */
+    private static final int MAX_CANVAS_ZOOM_PERCENT = 200;
+
+    /**
+     * 滚轮每次缩放的百分比步长。
+     */
+    private static final int CANVAS_ZOOM_STEP_PERCENT = 25;
+
+    /**
+     * 默认画布缩放百分比。
+     *
+     * <p>100% 对应原始 8x8 画布，每个逻辑格 16 像素，保持与前序 GUI 布局任务一致的初始体验。</p>
+     */
+    private static final int DEFAULT_CANVAS_ZOOM_PERCENT = 100;
+
+    /**
      * 画布逻辑坐标原点最小值。
      *
      * <p>v0.1.0 的编辑器仍以非负网格坐标作为玩家可理解的画布坐标，空白拖拽平移时不会把可视窗口移到负坐标区域。</p>
@@ -434,6 +460,13 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * <p>该字段只属于客户端 GUI 会话，不进入芯片 NBT。重新打开编辑器时默认回到原点。</p>
      */
     private int canvasOriginY;
+
+    /**
+     * 当前画布缩放百分比。
+     *
+     * <p>缩放只影响客户端编辑视图中逻辑格到像素的映射，不改变 LogicElement 保存的 x/y 坐标。</p>
+     */
+    private int canvasZoomPercent = DEFAULT_CANVAS_ZOOM_PERCENT;
 
     /**
      * 上一次处理空白拖拽平移时的鼠标 X 坐标。
@@ -765,6 +798,32 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     }
 
     /**
+     * 处理画布滚轮缩放。
+     *
+     * <p>缩放只在鼠标位于中央画布窗口时生效，避免影响玩家在其他控件上的滚轮交互。
+     * 缩放范围固定为 50%-200%，每次滚动按 25% 递增或递减。</p>
+     *
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     * @param scrollX 横向滚轮偏移，当前不使用。
+     * @param scrollY 纵向滚轮偏移，正数放大，负数缩小。
+     * @return 本界面是否处理了该滚轮事件。
+     */
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (menu.status() == ChipStatus.DRAFT && isInsideCanvas((int) mouseX, (int) mouseY) && scrollY != 0.0D) {
+            int direction = scrollY > 0.0D ? 1 : -1;
+            canvasZoomPercent = Mth.clamp(
+                    canvasZoomPercent + direction * CANVAS_ZOOM_STEP_PERCENT,
+                    MIN_CANVAS_ZOOM_PERCENT,
+                    MAX_CANVAS_ZOOM_PERCENT
+            );
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    /**
      * 绘制占位面板背景。
      *
      * @param graphics GUI 绘制上下文。
@@ -820,6 +879,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.elements"), PALETTE_LEFT, 116, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.input_pins"), INPUT_PIN_LEFT, 116, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.canvas"), CANVAS_LEFT, 116, MUTED_TEXT_COLOR, false);
+        graphics.drawString(font, Component.translatable("screen.chipforge.chip.canvas_zoom", canvasZoomPercent), CANVAS_LEFT + 48, 116, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.output_pins"), OUTPUT_PIN_LEFT, 116, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.input_signal_debug"), SIGNAL_DEBUG_LEFT, 116, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.cure_count", menu.cureCount()), 12, imageHeight - 22, MUTED_TEXT_COLOR, false);
@@ -907,15 +967,17 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
             return;
         }
 
+        int cellSize = currentCanvasCellSize();
         int x = leftPos + CANVAS_LEFT;
         int y = topPos + CANVAS_TOP;
+        graphics.enableScissor(x, y, x + CANVAS_SIZE, y + CANVAS_SIZE);
         graphics.fill(x, y, x + CANVAS_SIZE, y + CANVAS_SIZE, CANVAS_BACKGROUND_COLOR);
-        for (int index = 0; index <= CANVAS_GRID_SIZE; index++) {
-            int lineOffset = index * CANVAS_CELL_SIZE;
+        for (int lineOffset = 0; lineOffset <= CANVAS_SIZE; lineOffset += cellSize) {
             graphics.fill(x + lineOffset, y, x + lineOffset + 1, y + CANVAS_SIZE, CANVAS_GRID_COLOR);
             graphics.fill(x, y + lineOffset, x + CANVAS_SIZE, y + lineOffset + 1, CANVAS_GRID_COLOR);
         }
         renderCanvasElements(graphics, x, y);
+        graphics.disableScissor();
     }
 
     /**
@@ -1243,16 +1305,20 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * @param canvasY 画布绝对 Y 坐标。
      */
     private void renderCanvasElements(GuiGraphics graphics, int canvasX, int canvasY) {
+        int cellSize = currentCanvasCellSize();
+        int padding = canvasElementPadding(cellSize);
         for (LogicElement element : draftGraph.elements()) {
-            if (!isVisibleCanvasCoordinate(element.x(), canvasOriginX) || !isVisibleCanvasCoordinate(element.y(), canvasOriginY)) {
+            if (!isVisibleCanvasCoordinate(element.x(), canvasOriginX, cellSize) || !isVisibleCanvasCoordinate(element.y(), canvasOriginY, cellSize)) {
                 continue;
             }
-            int elementX = canvasX + toViewportCoordinate(element.x(), canvasOriginX) * CANVAS_CELL_SIZE + 2;
-            int elementY = canvasY + toViewportCoordinate(element.y(), canvasOriginY) * CANVAS_CELL_SIZE + 2;
-            int elementSize = CANVAS_CELL_SIZE - 4;
+            int elementX = canvasX + toViewportCoordinate(element.x(), canvasOriginX) * cellSize + padding;
+            int elementY = canvasY + toViewportCoordinate(element.y(), canvasOriginY) * cellSize + padding;
+            int elementSize = Math.max(2, cellSize - padding * 2);
             graphics.fill(elementX, elementY, elementX + elementSize, elementY + elementSize, CANVAS_ELEMENT_COLOR);
             graphics.renderOutline(elementX, elementY, elementSize, elementSize, CANVAS_ELEMENT_BORDER_COLOR);
-            graphics.drawCenteredString(font, elementAbbreviation(element.type()), elementX + elementSize / 2, elementY + 4, TEXT_COLOR);
+            if (cellSize >= 12) {
+                graphics.drawCenteredString(font, elementAbbreviation(element.type()), elementX + elementSize / 2, elementY + Math.max(2, padding), TEXT_COLOR);
+            }
         }
     }
 
@@ -1265,15 +1331,18 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * @param graphics GUI 绘制上下文。
      */
     private void renderCanvasElementSelection(GuiGraphics graphics) {
+        graphics.enableScissor(leftPos + CANVAS_LEFT, topPos + CANVAS_TOP, leftPos + CANVAS_LEFT + CANVAS_SIZE, topPos + CANVAS_TOP + CANVAS_SIZE);
         selectedElement().ifPresent(element -> {
-            if (!isVisibleCanvasCoordinate(element.x(), canvasOriginX) || !isVisibleCanvasCoordinate(element.y(), canvasOriginY)) {
+            int cellSize = currentCanvasCellSize();
+            if (!isVisibleCanvasCoordinate(element.x(), canvasOriginX, cellSize) || !isVisibleCanvasCoordinate(element.y(), canvasOriginY, cellSize)) {
                 return;
             }
-            int elementX = leftPos + CANVAS_LEFT + toViewportCoordinate(element.x(), canvasOriginX) * CANVAS_CELL_SIZE + 1;
-            int elementY = topPos + CANVAS_TOP + toViewportCoordinate(element.y(), canvasOriginY) * CANVAS_CELL_SIZE + 1;
-            int elementSize = CANVAS_CELL_SIZE - 2;
+            int elementX = leftPos + CANVAS_LEFT + toViewportCoordinate(element.x(), canvasOriginX) * cellSize + 1;
+            int elementY = topPos + CANVAS_TOP + toViewportCoordinate(element.y(), canvasOriginY) * cellSize + 1;
+            int elementSize = Math.max(2, Math.min(cellSize - 2, CANVAS_SIZE));
             graphics.renderOutline(elementX, elementY, elementSize, elementSize, SELECTED_CANVAS_ELEMENT_COLOR);
         });
+        graphics.disableScissor();
     }
 
     /**
@@ -1288,11 +1357,14 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         if (hoveredCell.isEmpty()) {
             return;
         }
+        int cellSize = currentCanvasCellSize();
         CanvasCell cell = hoveredCell.get();
-        int x = leftPos + CANVAS_LEFT + toViewportCoordinate(cell.x(), canvasOriginX) * CANVAS_CELL_SIZE;
-        int y = topPos + CANVAS_TOP + toViewportCoordinate(cell.y(), canvasOriginY) * CANVAS_CELL_SIZE;
-        graphics.fill(x + 1, y + 1, x + CANVAS_CELL_SIZE, y + CANVAS_CELL_SIZE, CANVAS_HOVER_COLOR);
-        graphics.renderOutline(x, y, CANVAS_CELL_SIZE + 1, CANVAS_CELL_SIZE + 1, SELECTED_ELEMENT_COLOR);
+        int x = leftPos + CANVAS_LEFT + toViewportCoordinate(cell.x(), canvasOriginX) * cellSize;
+        int y = topPos + CANVAS_TOP + toViewportCoordinate(cell.y(), canvasOriginY) * cellSize;
+        int right = Math.min(leftPos + CANVAS_LEFT + CANVAS_SIZE, x + cellSize);
+        int bottom = Math.min(topPos + CANVAS_TOP + CANVAS_SIZE, y + cellSize);
+        graphics.fill(x + 1, y + 1, right, bottom, CANVAS_HOVER_COLOR);
+        graphics.renderOutline(x, y, Math.max(1, right - x), Math.max(1, bottom - y), SELECTED_ELEMENT_COLOR);
         graphics.setTooltipForNextFrame(font, Component.translatable("screen.chipforge.chip.canvas_cell", cell.x(), cell.y()), mouseX, mouseY);
     }
 
@@ -1309,12 +1381,13 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     private Optional<CanvasCell> canvasCellAt(int mouseX, int mouseY) {
         int canvasX = leftPos + CANVAS_LEFT;
         int canvasY = topPos + CANVAS_TOP;
-        if (mouseX < canvasX || mouseY < canvasY || mouseX >= canvasX + CANVAS_SIZE || mouseY >= canvasY + CANVAS_SIZE) {
+        if (!isInsideCanvas(mouseX, mouseY)) {
             return Optional.empty();
         }
+        int cellSize = currentCanvasCellSize();
         return Optional.of(new CanvasCell(
-                canvasOriginX + (mouseX - canvasX) / CANVAS_CELL_SIZE,
-                canvasOriginY + (mouseY - canvasY) / CANVAS_CELL_SIZE
+                canvasOriginX + (mouseX - canvasX) / cellSize,
+                canvasOriginY + (mouseY - canvasY) / cellSize
         ));
     }
 
@@ -1404,16 +1477,17 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     private void panCanvasWithMouse(int mouseX, int mouseY) {
         int deltaX = mouseX - lastCanvasPanMouseX;
         int deltaY = mouseY - lastCanvasPanMouseY;
-        int movedCellsX = deltaX / CANVAS_CELL_SIZE;
-        int movedCellsY = deltaY / CANVAS_CELL_SIZE;
+        int cellSize = currentCanvasCellSize();
+        int movedCellsX = deltaX / cellSize;
+        int movedCellsY = deltaY / cellSize;
         if (movedCellsX == 0 && movedCellsY == 0) {
             return;
         }
 
         canvasOriginX = Math.max(MIN_CANVAS_ORIGIN, canvasOriginX - movedCellsX);
         canvasOriginY = Math.max(MIN_CANVAS_ORIGIN, canvasOriginY - movedCellsY);
-        lastCanvasPanMouseX += movedCellsX * CANVAS_CELL_SIZE;
-        lastCanvasPanMouseY += movedCellsY * CANVAS_CELL_SIZE;
+        lastCanvasPanMouseX += movedCellsX * cellSize;
+        lastCanvasPanMouseY += movedCellsY * cellSize;
     }
 
     /**
@@ -1437,8 +1511,9 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * @param origin 当前可视窗口在同一轴上的逻辑原点。
      * @return 坐标位于当前可视窗口内时返回 true。
      */
-    private static boolean isVisibleCanvasCoordinate(int coordinate, int origin) {
-        return coordinate >= origin && coordinate < origin + CANVAS_GRID_SIZE;
+    private static boolean isVisibleCanvasCoordinate(int coordinate, int origin, int cellSize) {
+        int viewportCoordinate = coordinate - origin;
+        return viewportCoordinate >= 0 && viewportCoordinate * cellSize < CANVAS_SIZE;
     }
 
     /**
@@ -1450,6 +1525,42 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      */
     private static int toViewportCoordinate(int coordinate, int origin) {
         return coordinate - origin;
+    }
+
+    /**
+     * 判断鼠标坐标是否位于中央画布窗口内。
+     *
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     * @return 鼠标在固定画布窗口内时返回 true。
+     */
+    private boolean isInsideCanvas(int mouseX, int mouseY) {
+        int canvasX = leftPos + CANVAS_LEFT;
+        int canvasY = topPos + CANVAS_TOP;
+        return mouseX >= canvasX && mouseY >= canvasY && mouseX < canvasX + CANVAS_SIZE && mouseY < canvasY + CANVAS_SIZE;
+    }
+
+    /**
+     * 获取当前缩放下单个逻辑格对应的像素尺寸。
+     *
+     * <p>该值由 100% 时的 16 像素按缩放百分比换算而来，并限制最小为 1 像素，避免异常配置导致除零。</p>
+     *
+     * @return 当前画布逻辑格像素尺寸。
+     */
+    private int currentCanvasCellSize() {
+        return Math.max(1, Math.round(CANVAS_CELL_SIZE * canvasZoomPercent / 100.0F));
+    }
+
+    /**
+     * 根据当前格子大小计算元件色块内边距。
+     *
+     * <p>缩小到 50% 时内边距必须足够小，否则元件色块会几乎不可见；放大时保持最大 4 像素，避免视觉过散。</p>
+     *
+     * @param cellSize 当前逻辑格像素尺寸。
+     * @return 元件色块内边距。
+     */
+    private static int canvasElementPadding(int cellSize) {
+        return Math.max(1, Math.min(4, cellSize / 4));
     }
 
     /**
