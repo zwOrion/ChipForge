@@ -6,6 +6,8 @@ import com.github.zworion.chip.service.CuringCosts;
 import com.github.zworion.chip.model.FaceConfig;
 import com.github.zworion.chip.model.FaceMode;
 import com.github.zworion.chip.model.ChipStatus;
+import com.github.zworion.logic.DefaultLogicGraphEngine;
+import com.github.zworion.logic.LogicGraphEngine;
 import com.github.zworion.logic.model.ElementType;
 import com.github.zworion.logic.model.LogicElement;
 import com.github.zworion.logic.model.LogicGraph;
@@ -36,6 +38,14 @@ import java.util.Optional;
  * 真正的芯片画布、元件库、连线操作和固化材料展示会在后续 8.x GUI 阶段逐步补齐。</p>
  */
 public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMenu> {
+    /**
+     * 客户端复杂度计算使用的纯逻辑引擎。
+     *
+     * <p>该对象只调用不访问世界状态的 complexityOf 方法，用于让 GUI 在草稿图发生变化后立即刷新复杂度显示和材料预估。
+     * 服务端保存和固化时仍会重新计算复杂度，不信任客户端同步值。</p>
+     */
+    private static final LogicGraphEngine LOGIC_ENGINE = new DefaultLogicGraphEngine();
+
     /**
      * 当前占位 GUI 宽度。
      */
@@ -180,6 +190,58 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * 输入信号调试区数值条前景色。
      */
     private static final int SIGNAL_DEBUG_BAR_COLOR = 0xFF42A5F5;
+
+    /**
+     * 底部复杂度显示区左侧 X 坐标，使用面板相对坐标。
+     */
+    private static final int BOTTOM_COMPLEXITY_LEFT = 128;
+
+    /**
+     * 底部复杂度显示区文字 Y 坐标，使用面板相对坐标。
+     *
+     * <p>该行与底部固化次数和按钮共处同一底栏，必须保持紧凑，避免挤压保存草稿/固化按钮。</p>
+     */
+    private static final int BOTTOM_COMPLEXITY_TEXT_TOP = 278;
+
+    /**
+     * 底部复杂度进度条左侧 X 坐标，使用面板相对坐标。
+     */
+    private static final int BOTTOM_COMPLEXITY_BAR_LEFT = 242;
+
+    /**
+     * 底部复杂度进度条顶部 Y 坐标，使用面板相对坐标。
+     */
+    private static final int BOTTOM_COMPLEXITY_BAR_TOP = 280;
+
+    /**
+     * 底部复杂度进度条宽度。
+     */
+    private static final int BOTTOM_COMPLEXITY_BAR_WIDTH = 100;
+
+    /**
+     * 底部复杂度进度条高度。
+     */
+    private static final int BOTTOM_COMPLEXITY_BAR_HEIGHT = 6;
+
+    /**
+     * 复杂度进度条背景色。
+     */
+    private static final int COMPLEXITY_BAR_BACKGROUND_COLOR = 0xFF2B2F33;
+
+    /**
+     * 复杂度正常范围颜色。
+     */
+    private static final int COMPLEXITY_NORMAL_COLOR = 0xFF2E7D32;
+
+    /**
+     * 复杂度接近上限时的警告颜色。
+     */
+    private static final int COMPLEXITY_WARNING_COLOR = 0xFFFFB300;
+
+    /**
+     * 复杂度超过芯片等级上限时的错误颜色。
+     */
+    private static final int COMPLEXITY_OVER_LIMIT_COLOR = 0xFFC62828;
 
     /**
      * 中央画布左上角 X 坐标，使用面板相对坐标。
@@ -524,7 +586,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         if (minecraft != null && minecraft.player != null && minecraft.player.hasInfiniteMaterials()) {
             return true;
         }
-        for (CureMaterialCost cost : CuringCosts.forTierAndComplexity(menu.tier(), menu.complexity())) {
+        for (CureMaterialCost cost : CuringCosts.forTierAndComplexity(menu.tier(), currentDraftComplexity())) {
             if (countItem(cost.item()) < cost.count()) {
                 return false;
             }
@@ -588,6 +650,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         renderPinPanels(graphics);
         renderCanvas(graphics);
         renderSignalDebugPanel(graphics);
+        renderBottomComplexityBar(graphics);
     }
 
     /**
@@ -620,7 +683,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.name_label"), CONTENT_LEFT, 33, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.threshold_label"), CONTENT_LEFT, 59, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.tier", menu.tier().displayName()), CONTENT_LEFT, 77, MUTED_TEXT_COLOR, false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.complexity", menu.complexity(), menu.tier().complexityLimit()), 118, 77, MUTED_TEXT_COLOR, false);
+        graphics.drawString(font, Component.translatable("screen.chipforge.chip.complexity", currentDraftComplexity(), menu.tier().complexityLimit()), 118, 77, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.faces"), CONTENT_LEFT, 84, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.elements"), PALETTE_LEFT, 116, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.input_pins"), INPUT_PIN_LEFT, 116, MUTED_TEXT_COLOR, false);
@@ -628,6 +691,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.output_pins"), OUTPUT_PIN_LEFT, 116, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.input_signal_debug"), SIGNAL_DEBUG_LEFT, 116, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.cure_count", menu.cureCount()), 12, imageHeight - 22, MUTED_TEXT_COLOR, false);
+        graphics.drawString(font, Component.translatable("screen.chipforge.chip.complexity", currentDraftComplexity(), menu.tier().complexityLimit()), BOTTOM_COMPLEXITY_LEFT, BOTTOM_COMPLEXITY_TEXT_TOP, complexityTextColor(), false);
     }
 
     /**
@@ -803,6 +867,40 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     }
 
     /**
+     * 绘制底部复杂度进度条。
+     *
+     * <p>底部区域只承担快速反馈职责：正常范围显示绿色，达到上限 80% 后显示黄色，超过等级上限显示红色。
+     * 具体能否保存或固化仍由服务端完整校验决定。</p>
+     *
+     * @param graphics GUI 绘制上下文。
+     */
+    private void renderBottomComplexityBar(GuiGraphics graphics) {
+        if (menu.status() != ChipStatus.DRAFT) {
+            return;
+        }
+        int barX = leftPos + BOTTOM_COMPLEXITY_BAR_LEFT;
+        int barY = topPos + BOTTOM_COMPLEXITY_BAR_TOP;
+        graphics.fill(
+                barX,
+                barY,
+                barX + BOTTOM_COMPLEXITY_BAR_WIDTH,
+                barY + BOTTOM_COMPLEXITY_BAR_HEIGHT,
+                COMPLEXITY_BAR_BACKGROUND_COLOR
+        );
+        int filledWidth = Math.round(BOTTOM_COMPLEXITY_BAR_WIDTH * complexityFillRatio());
+        if (filledWidth > 0) {
+            graphics.fill(
+                    barX,
+                    barY,
+                    barX + filledWidth,
+                    barY + BOTTOM_COMPLEXITY_BAR_HEIGHT,
+                    complexityBarColor()
+            );
+        }
+        graphics.renderOutline(barX, barY, BOTTOM_COMPLEXITY_BAR_WIDTH, BOTTOM_COMPLEXITY_BAR_HEIGHT, complexityBarColor());
+    }
+
+    /**
      * 绘制单行输入信号强度条。
      *
      * <p>强度条统一按 0-15 映射到固定宽度。当前占位值为 0 时仍绘制背景，
@@ -886,6 +984,61 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      */
     private int debugInputSignal(Direction direction) {
         return 0;
+    }
+
+    /**
+     * 获取当前草稿图复杂度。
+     *
+     * <p>菜单打开时同步的 complexity 只能代表初始快照。画布编辑阶段会直接修改 draftGraph，
+     * 因此 GUI 内所有动态展示和客户端材料预估都应通过本方法读取最新草稿图复杂度。</p>
+     *
+     * @return 当前草稿逻辑图复杂度。
+     */
+    private int currentDraftComplexity() {
+        if (draftGraph == null) {
+            return menu.complexity();
+        }
+        return LOGIC_ENGINE.complexityOf(draftGraph);
+    }
+
+    /**
+     * 计算复杂度进度条填充比例。
+     *
+     * <p>比例上限固定夹到 1.0，超过等级上限时通过颜色表达错误状态，避免进度条越界破坏底栏布局。</p>
+     *
+     * @return 0.0-1.0 之间的进度条填充比例。
+     */
+    private float complexityFillRatio() {
+        int limit = Math.max(1, menu.tier().complexityLimit());
+        return Mth.clamp((float) currentDraftComplexity() / limit, 0.0F, 1.0F);
+    }
+
+    /**
+     * 获取底部复杂度文字颜色。
+     *
+     * @return 正常、警告或超限颜色。
+     */
+    private int complexityTextColor() {
+        return complexityBarColor();
+    }
+
+    /**
+     * 获取复杂度进度条颜色。
+     *
+     * <p>颜色规则与固化校验解耦：它只提示风险，不替代服务端对复杂度上限和图结构的强校验。</p>
+     *
+     * @return ARGB 颜色值。
+     */
+    private int complexityBarColor() {
+        int complexity = currentDraftComplexity();
+        int limit = menu.tier().complexityLimit();
+        if (complexity > limit) {
+            return COMPLEXITY_OVER_LIMIT_COLOR;
+        }
+        if (complexity * 5 >= limit * 4) {
+            return COMPLEXITY_WARNING_COLOR;
+        }
+        return COMPLEXITY_NORMAL_COLOR;
     }
 
     /**
