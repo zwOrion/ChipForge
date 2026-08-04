@@ -6,6 +6,7 @@ import com.github.zworion.chip.service.CuringCosts;
 import com.github.zworion.chip.model.FaceConfig;
 import com.github.zworion.chip.model.FaceMode;
 import com.github.zworion.chip.model.ChipStatus;
+import com.github.zworion.logic.model.ElementType;
 import com.github.zworion.logic.model.LogicGraph;
 import com.github.zworion.network.payload.CureChipPayload;
 import com.github.zworion.network.payload.SaveDraftPayload;
@@ -41,7 +42,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     /**
      * 当前占位 GUI 高度。
      */
-    private static final int PANEL_HEIGHT = 210;
+    private static final int PANEL_HEIGHT = 280;
 
     /**
      * 顶部基础信息区左侧内边距。
@@ -59,6 +60,36 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * 六面状态按钮间距。
      */
     private static final int FACE_BUTTON_GAP = 6;
+
+    /**
+     * 左侧元件库起始 X 坐标，使用面板相对坐标。
+     */
+    private static final int PALETTE_LEFT = 12;
+
+    /**
+     * 左侧元件库起始 Y 坐标，使用面板相对坐标。
+     */
+    private static final int PALETTE_TOP = 126;
+
+    /**
+     * 元件库单个按钮宽度。
+     */
+    private static final int PALETTE_BUTTON_WIDTH = 48;
+
+    /**
+     * 元件库单个按钮高度。
+     */
+    private static final int PALETTE_BUTTON_HEIGHT = 18;
+
+    /**
+     * 元件库按钮间距。
+     */
+    private static final int PALETTE_BUTTON_GAP = 4;
+
+    /**
+     * 元件库选中状态边框颜色。
+     */
+    private static final int SELECTED_ELEMENT_COLOR = 0xFFFFD54F;
 
     /**
      * 输入面显示颜色。
@@ -139,11 +170,25 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     private LogicGraph draftGraph;
 
     /**
+     * 当前从左侧元件库中选中的元件类型。
+     *
+     * <p>该字段只表达客户端编辑意图。当前阶段尚未实现画布放置，后续中央 8x8 画布会读取该值创建 LogicElement。</p>
+     */
+    private ElementType selectedElementType = ElementType.AND;
+
+    /**
      * 六面配置按钮缓存。
      *
      * <p>切换任意面模式后会刷新对应按钮文案，避免重建整个界面。</p>
      */
     private final EnumMap<Direction, Button> faceButtons = new EnumMap<>(Direction.class);
+
+    /**
+     * 元件库按钮缓存。
+     *
+     * <p>切换选中元件后会刷新按钮 Tooltip 和高亮状态；实际高亮通过 renderElementPaletteSelection 绘制。</p>
+     */
+    private final EnumMap<ElementType, Button> elementButtons = new EnumMap<>(ElementType.class);
 
     /**
      * 草稿状态下的固化按钮。
@@ -173,6 +218,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     protected void init() {
         super.init();
         faceButtons.clear();
+        elementButtons.clear();
         cureButton = null;
         if (menu.status() == ChipStatus.SEALED) {
             addRenderableWidget(Button.builder(
@@ -218,6 +264,8 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
             index++;
         }
 
+        initElementPalette();
+
         addRenderableWidget(Button.builder(Component.translatable("button.chipforge.chip.save_draft"), button -> sendSaveDraft())
                 .bounds(leftPos + imageWidth - 150, topPos + imageHeight - 28, 64, 20)
                 .build());
@@ -226,6 +274,36 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
                 .build();
         refreshCureButton();
         addRenderableWidget(cureButton);
+    }
+
+    /**
+     * 初始化左侧元件库。
+     *
+     * <p>元件库以 ElementType 注册顺序展示 v0.1.0 支持的所有纯组合逻辑元件。
+     * 点击按钮只更新 selectedElementType，后续画布任务会负责把选中元件放入草稿图。</p>
+     */
+    private void initElementPalette() {
+        int index = 0;
+        for (ElementType elementType : ElementType.values()) {
+            int x = leftPos + PALETTE_LEFT + (index % 2) * (PALETTE_BUTTON_WIDTH + PALETTE_BUTTON_GAP);
+            int y = topPos + PALETTE_TOP + (index / 2) * (PALETTE_BUTTON_HEIGHT + PALETTE_BUTTON_GAP);
+            Button button = Button.builder(elementButtonText(elementType), ignored -> selectElementType(elementType))
+                    .bounds(x, y, PALETTE_BUTTON_WIDTH, PALETTE_BUTTON_HEIGHT)
+                    .build();
+            button.setTooltip(elementTooltip(elementType));
+            elementButtons.put(elementType, button);
+            addRenderableWidget(button);
+            index++;
+        }
+    }
+
+    /**
+     * 选择元件库中的元件类型。
+     *
+     * @param elementType 玩家选择的元件类型。
+     */
+    private void selectElementType(ElementType elementType) {
+        selectedElementType = elementType;
     }
 
     /**
@@ -341,6 +419,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         renderBackground(graphics, mouseX, mouseY, partialTick);
         super.render(graphics, mouseX, mouseY, partialTick);
         renderFaceModeIndicators(graphics);
+        renderElementPaletteSelection(graphics);
         renderTooltip(graphics, mouseX, mouseY);
     }
 
@@ -393,6 +472,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.tier", menu.tier().displayName()), CONTENT_LEFT, 77, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.complexity", menu.complexity(), menu.tier().complexityLimit()), 118, 77, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.faces"), CONTENT_LEFT, 84, MUTED_TEXT_COLOR, false);
+        graphics.drawString(font, Component.translatable("screen.chipforge.chip.elements"), PALETTE_LEFT, 116, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.cure_count", menu.cureCount()), 12, imageHeight - 22, MUTED_TEXT_COLOR, false);
     }
 
@@ -445,6 +525,47 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
             FaceMode mode = draftFaceConfig.mode(entry.getKey());
             graphics.fill(button.getX() + 2, button.getY() + 2, button.getX() + 6, button.getY() + button.getHeight() - 2, faceModeColor(mode));
         }
+    }
+
+    /**
+     * 绘制元件库选中态边框。
+     *
+     * <p>选中态不改变按钮文本，避免按钮宽度随状态切换产生视觉跳动。</p>
+     *
+     * @param graphics GUI 绘制上下文。
+     */
+    private void renderElementPaletteSelection(GuiGraphics graphics) {
+        if (menu.status() != ChipStatus.DRAFT) {
+            return;
+        }
+        Button button = elementButtons.get(selectedElementType);
+        if (button != null) {
+            graphics.renderOutline(button.getX() - 1, button.getY() - 1, button.getWidth() + 2, button.getHeight() + 2, SELECTED_ELEMENT_COLOR);
+        }
+    }
+
+    /**
+     * 创建元件库按钮文案。
+     *
+     * @param elementType 元件类型。
+     * @return 元件类型的本地化名称。
+     */
+    private static Component elementButtonText(ElementType elementType) {
+        return Component.translatable("chipforge.logic.element." + elementType.serializedName());
+    }
+
+    /**
+     * 创建元件库按钮悬浮提示。
+     *
+     * @param elementType 元件类型。
+     * @return 展示元件名称和复杂度权重的 Tooltip。
+     */
+    private static Tooltip elementTooltip(ElementType elementType) {
+        return Tooltip.create(Component.translatable(
+                "screen.chipforge.chip.element_tooltip",
+                elementButtonText(elementType),
+                elementType.complexityWeight()
+        ));
     }
 
     /**
