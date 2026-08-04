@@ -10,9 +10,22 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 
 import static com.github.zworion.ChipForge.MODID;
 
+/**
+ * 创造模式物品栏注册入口。
+ *
+ * <p>该类只负责把 ChipForge 的可见物品放入独立物品栏，具体物品注册仍由 ModItems 和 ModBlocks 负责。</p>
+ */
 public final class ModCreativeTabs {
+    /**
+     * ChipForge 命名空间下的创造模式物品栏延迟注册器。
+     */
     public static final DeferredRegister<CreativeModeTab> CREATIVE_TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, MODID);
 
+    /**
+     * ChipForge 主创造模式物品栏。
+     *
+     * <p>当前只展示护目镜；后续芯片方块、工坊、回收站和工具物品注册后会逐步加入 displayItems。</p>
+     */
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> CHIPFORGE_TAB = CREATIVE_TABS.register(
             "chipforge",
             () -> CreativeModeTab.builder()
@@ -23,9 +36,17 @@ public final class ModCreativeTabs {
                     .build()
     );
 
+    /**
+     * 注册类不允许实例化。
+     */
     private ModCreativeTabs() {
     }
 
+    /**
+     * 将创造模式物品栏注册器挂载到 NeoForge 模组事件总线。
+     *
+     * @param eventBus 模组事件总线，必须来自模组构造函数参数。
+     */
     public static void register(IEventBus eventBus) {
         CREATIVE_TABS.register(eventBus);
     }
