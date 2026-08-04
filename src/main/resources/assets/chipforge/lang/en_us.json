@@ -23,6 +23,8 @@
   "screen.chipforge.chip.canvas_cell": "Cell: %s, %s",
   "screen.chipforge.chip.input_pins": "Input",
   "screen.chipforge.chip.output_pins": "Output",
+  "screen.chipforge.chip.input_signal_debug": "Input Signals",
+  "screen.chipforge.chip.input_signal_debug_tooltip": "Input signal %s: %s, current value %s (live sync pending)",
   "screen.chipforge.chip.input_pin_tooltip": "Input pin %s: currently %s",
   "screen.chipforge.chip.output_pin_tooltip": "Output pin %s: currently %s",
   "chipforge.logic.element.and": "AND",

@@ -139,6 +139,49 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     private static final int PIN_INACTIVE_COLOR = 0xFF2B2F33;
 
     /**
+     * 右侧输入信号调试区左上角 X 坐标，使用面板相对坐标。
+     *
+     * <p>该区域位于输出引脚区右侧，当前只展示随六面配置变化的调试占位值。
+     * 后续接入实时输入信号同步时，应保持该固定坐标，避免影响画布和引脚区布局。</p>
+     */
+    private static final int SIGNAL_DEBUG_LEFT = 376;
+
+    /**
+     * 右侧输入信号调试区顶部 Y 坐标，使用面板相对坐标。
+     */
+    private static final int SIGNAL_DEBUG_TOP = 126;
+
+    /**
+     * 右侧输入信号调试区宽度。
+     */
+    private static final int SIGNAL_DEBUG_WIDTH = 130;
+
+    /**
+     * 右侧输入信号调试区单行高度。
+     */
+    private static final int SIGNAL_DEBUG_ROW_HEIGHT = 15;
+
+    /**
+     * 右侧输入信号调试区单行间距。
+     */
+    private static final int SIGNAL_DEBUG_ROW_GAP = 3;
+
+    /**
+     * 右侧输入信号调试区背景色。
+     */
+    private static final int SIGNAL_DEBUG_PANEL_COLOR = 0x6615171A;
+
+    /**
+     * 输入信号调试区数值条背景色。
+     */
+    private static final int SIGNAL_DEBUG_BAR_BACKGROUND_COLOR = 0xFF2B2F33;
+
+    /**
+     * 输入信号调试区数值条前景色。
+     */
+    private static final int SIGNAL_DEBUG_BAR_COLOR = 0xFF42A5F5;
+
+    /**
      * 中央画布左上角 X 坐标，使用面板相对坐标。
      */
     private static final int CANVAS_LEFT = 180;
@@ -523,6 +566,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         renderElementPaletteSelection(graphics);
         renderCanvasHover(graphics, mouseX, mouseY);
         renderPinTooltips(graphics, mouseX, mouseY);
+        renderSignalDebugTooltip(graphics, mouseX, mouseY);
         renderTooltip(graphics, mouseX, mouseY);
     }
 
@@ -543,6 +587,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         graphics.fill(leftPos + imageWidth - 1, topPos, leftPos + imageWidth, topPos + imageHeight, BORDER_COLOR);
         renderPinPanels(graphics);
         renderCanvas(graphics);
+        renderSignalDebugPanel(graphics);
     }
 
     /**
@@ -581,6 +626,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.input_pins"), INPUT_PIN_LEFT, 116, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.canvas"), CANVAS_LEFT, 116, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.output_pins"), OUTPUT_PIN_LEFT, 116, MUTED_TEXT_COLOR, false);
+        graphics.drawString(font, Component.translatable("screen.chipforge.chip.input_signal_debug"), SIGNAL_DEBUG_LEFT, 116, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.cure_count", menu.cureCount()), 12, imageHeight - 22, MUTED_TEXT_COLOR, false);
     }
 
@@ -719,6 +765,127 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
             graphics.drawString(font, directionIcon(direction), labelX, rowY + 4, active ? TEXT_COLOR : MUTED_TEXT_COLOR, false);
             index++;
         }
+    }
+
+    /**
+     * 绘制右侧输入信号调试区。
+     *
+     * <p>当前 v0.1.0 GUI 还没有服务端到客户端的实时红石信号同步，因此这里固定读取占位值 0。
+     * 面板仍然完整展示六个方向，并只高亮配置为 INPUT 的物理面，让玩家在编辑阶段能核对“哪些面会作为输入”。</p>
+     *
+     * @param graphics GUI 绘制上下文。
+     */
+    private void renderSignalDebugPanel(GuiGraphics graphics) {
+        if (menu.status() != ChipStatus.DRAFT) {
+            return;
+        }
+
+        int x = leftPos + SIGNAL_DEBUG_LEFT;
+        int y = topPos + SIGNAL_DEBUG_TOP;
+        int height = Direction.values().length * SIGNAL_DEBUG_ROW_HEIGHT
+                + (Direction.values().length - 1) * SIGNAL_DEBUG_ROW_GAP;
+        graphics.fill(x, y, x + SIGNAL_DEBUG_WIDTH, y + height, SIGNAL_DEBUG_PANEL_COLOR);
+        graphics.renderOutline(x, y, SIGNAL_DEBUG_WIDTH, height, BORDER_COLOR);
+
+        int index = 0;
+        for (Direction direction : Direction.values()) {
+            int rowY = y + index * (SIGNAL_DEBUG_ROW_HEIGHT + SIGNAL_DEBUG_ROW_GAP);
+            FaceMode mode = draftFaceConfig.mode(direction);
+            int signal = debugInputSignal(direction);
+            boolean activeInput = mode == FaceMode.INPUT;
+            int textColor = activeInput ? TEXT_COLOR : MUTED_TEXT_COLOR;
+            graphics.drawString(font, directionIcon(direction), x + 6, rowY + 4, textColor, false);
+            graphics.drawString(font, faceModeIcon(mode), x + 23, rowY + 4, textColor, false);
+            renderSignalDebugBar(graphics, x + 42, rowY + 4, signal, activeInput);
+            graphics.drawString(font, Integer.toString(signal), x + SIGNAL_DEBUG_WIDTH - 20, rowY + 4, textColor, false);
+            index++;
+        }
+    }
+
+    /**
+     * 绘制单行输入信号强度条。
+     *
+     * <p>强度条统一按 0-15 映射到固定宽度。当前占位值为 0 时仍绘制背景，
+     * 后续接入实时同步后，玩家可以通过同一视觉结构快速观察输入信号变化。</p>
+     *
+     * @param graphics GUI 绘制上下文。
+     * @param x 强度条左上角 X 坐标。
+     * @param y 强度条左上角 Y 坐标。
+     * @param signal 当前红石信号强度，合法范围 0-15。
+     * @param activeInput 当前行是否为启用的输入面。
+     */
+    private void renderSignalDebugBar(GuiGraphics graphics, int x, int y, int signal, boolean activeInput) {
+        int width = 58;
+        int height = 6;
+        graphics.fill(x, y + 1, x + width, y + 1 + height, SIGNAL_DEBUG_BAR_BACKGROUND_COLOR);
+        int filledWidth = Math.round(width * Mth.clamp(signal, 0, 15) / 15.0F);
+        if (activeInput && filledWidth > 0) {
+            graphics.fill(x, y + 1, x + filledWidth, y + 1 + height, SIGNAL_DEBUG_BAR_COLOR);
+        }
+        graphics.renderOutline(x, y + 1, width, height, activeInput ? faceModeColor(FaceMode.INPUT) : CANVAS_GRID_COLOR);
+    }
+
+    /**
+     * 鼠标悬停在输入信号调试区时显示详细说明。
+     *
+     * <p>这里显式提示当前为占位信号，避免玩家误以为草稿界面已经接入实时红石输入采样。</p>
+     *
+     * @param graphics GUI 绘制上下文。
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     */
+    private void renderSignalDebugTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
+        Optional<SignalDebugHover> hover = signalDebugAt(mouseX, mouseY);
+        if (hover.isEmpty()) {
+            return;
+        }
+        Direction direction = hover.get().direction();
+        graphics.setTooltipForNextFrame(font, Component.translatable(
+                "screen.chipforge.chip.input_signal_debug_tooltip",
+                Component.translatable("chipforge.chip.face." + direction.getName()),
+                Component.translatable("chipforge.chip.face_mode." + draftFaceConfig.mode(direction).serializedName()),
+                debugInputSignal(direction)
+        ), mouseX, mouseY);
+    }
+
+    /**
+     * 将鼠标坐标转换为输入信号调试区中的行。
+     *
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     * @return 鼠标位于调试区某个方向行内时返回对应方向。
+     */
+    private Optional<SignalDebugHover> signalDebugAt(int mouseX, int mouseY) {
+        int x = leftPos + SIGNAL_DEBUG_LEFT;
+        int y = topPos + SIGNAL_DEBUG_TOP;
+        int height = Direction.values().length * SIGNAL_DEBUG_ROW_HEIGHT
+                + (Direction.values().length - 1) * SIGNAL_DEBUG_ROW_GAP;
+        if (menu.status() != ChipStatus.DRAFT
+                || mouseX < x
+                || mouseX >= x + SIGNAL_DEBUG_WIDTH
+                || mouseY < y
+                || mouseY >= y + height) {
+            return Optional.empty();
+        }
+        int rowWithGap = mouseY - y;
+        int index = rowWithGap / (SIGNAL_DEBUG_ROW_HEIGHT + SIGNAL_DEBUG_ROW_GAP);
+        if (index >= Direction.values().length || rowWithGap % (SIGNAL_DEBUG_ROW_HEIGHT + SIGNAL_DEBUG_ROW_GAP) >= SIGNAL_DEBUG_ROW_HEIGHT) {
+            return Optional.empty();
+        }
+        return Optional.of(new SignalDebugHover(Direction.values()[index]));
+    }
+
+    /**
+     * 获取当前界面可展示的输入调试信号。
+     *
+     * <p>实时信号属于运行时状态，当前菜单只同步静态芯片配置和逻辑图，因此 v0.1.0 布局阶段统一返回 0。
+     * 后续如果新增专用同步 payload 或菜单 DataSlot，应只替换本方法的数据来源，保留面板渲染结构。</p>
+     *
+     * @param direction 物理面方向。
+     * @return 当前调试信号强度，占位阶段恒为 0。
+     */
+    private int debugInputSignal(Direction direction) {
+        return 0;
     }
 
     /**
@@ -1028,5 +1195,15 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * @param inputPanel true 表示输入引脚区，false 表示输出引脚区。
      */
     private record PinHover(Direction direction, boolean inputPanel) {
+    }
+
+    /**
+     * 输入信号调试区悬停信息。
+     *
+     * <p>该结构只保存被命中的物理面方向，不保存信号值，因为信号值可能在后续实时同步中随帧变化。</p>
+     *
+     * @param direction 被悬停的物理面方向。
+     */
+    private record SignalDebugHover(Direction direction) {
     }
 }

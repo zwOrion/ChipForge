@@ -23,6 +23,8 @@
   "screen.chipforge.chip.canvas_cell": "格子：%s, %s",
   "screen.chipforge.chip.input_pins": "输入",
   "screen.chipforge.chip.output_pins": "输出",
+  "screen.chipforge.chip.input_signal_debug": "输入信号",
+  "screen.chipforge.chip.input_signal_debug_tooltip": "输入信号 %s：%s，当前值 %s（实时同步待接入）",
   "screen.chipforge.chip.input_pin_tooltip": "输入引脚 %s：当前为%s",
   "screen.chipforge.chip.output_pin_tooltip": "输出引脚 %s：当前为%s",
   "chipforge.logic.element.and": "与",
