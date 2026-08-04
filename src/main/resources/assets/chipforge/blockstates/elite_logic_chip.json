@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "chipforge:block/elite_logic_chip"
+    }
+  }
+}

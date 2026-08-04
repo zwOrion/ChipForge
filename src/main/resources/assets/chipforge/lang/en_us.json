@@ -1,4 +1,7 @@
 {
   "itemGroup.chipforge": "ChipForge",
+  "block.chipforge.basic_logic_chip": "Basic Logic Chip",
+  "block.chipforge.advanced_logic_chip": "Advanced Logic Chip",
+  "block.chipforge.elite_logic_chip": "Elite Logic Chip",
   "item.chipforge.architect_goggles": "Architect Goggles"
 }

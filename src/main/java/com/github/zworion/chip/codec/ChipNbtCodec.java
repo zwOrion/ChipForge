@@ -12,6 +12,7 @@ import com.github.zworion.logic.codec.LogicGraphNbtCodec;
 import com.github.zworion.logic.model.LogicGraph;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.level.storage.ValueInput;
 
 import java.util.EnumMap;
 import java.util.Map;
@@ -63,6 +64,21 @@ public final class ChipNbtCodec {
     }
 
     /**
+     * 从新版 Minecraft ValueInput 安全读取芯片快照。
+     *
+     * <p>1.21.11 的 BlockEntity 持久化入口不再直接传入 CompoundTag。这里把当前 schema 使用到的字段重建为
+     * CompoundTag 后复用既有读取逻辑，确保 BlockEntity 层不会拥有第二套芯片 NBT 解析规则。</p>
+     *
+     * @param input BlockEntity 加载阶段传入的值读取器。
+     * @param fallbackTier 安全降级时使用的芯片等级。
+     * @return 读取成功的芯片快照，或降级后的新草稿快照。
+     */
+    public static ChipSnapshot readOrNewDraft(ValueInput input, ChipTier fallbackTier) {
+        CompoundTag tag = valueInputToTag(input);
+        return readOrNewDraft(tag, fallbackTier);
+    }
+
+    /**
      * 从 NBT 读取芯片快照。
      *
      * @param tag 原始芯片 NBT。
@@ -74,6 +90,34 @@ public final class ChipNbtCodec {
             return readBurnt(tag);
         }
         return readNormal(tag, status);
+    }
+
+    /**
+     * 将 ValueInput 中的芯片字段重建为 CompoundTag。
+     *
+     * <p>该转换只覆盖 ChipNbtKeys 声明的当前芯片 schema 字段。BlockEntity 坐标、id、组件等 Minecraft 自有字段
+     * 由父类处理，不能混入芯片领域模型。</p>
+     *
+     * @param input BlockEntity 加载阶段传入的值读取器。
+     * @return 可交给既有 CompoundTag codec 的芯片 NBT。
+     */
+    private static CompoundTag valueInputToTag(ValueInput input) {
+        CompoundTag tag = new CompoundTag();
+        tag.putInt(ChipNbtKeys.SCHEMA_VERSION, input.getIntOr(ChipNbtKeys.SCHEMA_VERSION, ChipNbtKeys.CURRENT_SCHEMA_VERSION));
+        tag.putString(ChipNbtKeys.CHIP_ID, input.getStringOr(ChipNbtKeys.CHIP_ID, ""));
+        tag.putString(ChipNbtKeys.TIER, input.getStringOr(ChipNbtKeys.TIER, ""));
+        tag.putString(ChipNbtKeys.STATUS, input.getStringOr(ChipNbtKeys.STATUS, ChipStatus.DRAFT.serializedName()));
+        tag.putString(ChipNbtKeys.NAME, input.getStringOr(ChipNbtKeys.NAME, ""));
+        tag.putInt(ChipNbtKeys.THRESHOLD, input.getIntOr(ChipNbtKeys.THRESHOLD, ChipSnapshot.DEFAULT_THRESHOLD));
+        tag.putInt(ChipNbtKeys.CURE_COUNT, input.getIntOr(ChipNbtKeys.CURE_COUNT, 0));
+        tag.putInt(ChipNbtKeys.LAST_SEALED_COMPLEXITY, input.getIntOr(ChipNbtKeys.LAST_SEALED_COMPLEXITY, 0));
+        input.read(ChipNbtKeys.FACES, CompoundTag.CODEC)
+                .ifPresent(faces -> tag.put(ChipNbtKeys.FACES, faces));
+        input.read(ChipNbtKeys.GRAPH, CompoundTag.CODEC)
+                .ifPresent(graph -> tag.put(ChipNbtKeys.GRAPH, graph));
+        input.read(ChipNbtKeys.METADATA, CompoundTag.CODEC)
+                .ifPresent(metadata -> tag.put(ChipNbtKeys.METADATA, metadata));
+        return tag;
     }
 
     /**

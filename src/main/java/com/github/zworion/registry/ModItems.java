@@ -1,5 +1,6 @@
 package com.github.zworion.registry;
 
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredItem;
@@ -17,6 +18,36 @@ public final class ModItems {
      * ChipForge 命名空间下的物品延迟注册器。
      */
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(MODID);
+
+    /**
+     * 初级逻辑芯片方块物品。
+     *
+     * <p>方块物品负责在背包中携带芯片方块；具体芯片 NBT 保留和复制行为会在 5.2 之后接入。</p>
+     */
+    public static final DeferredItem<BlockItem> BASIC_LOGIC_CHIP = ITEMS.register(
+            "basic_logic_chip",
+            () -> new BlockItem(ModBlocks.BASIC_LOGIC_CHIP.get(), chipItemProperties())
+    );
+
+    /**
+     * 中级逻辑芯片方块物品。
+     *
+     * <p>当前阶段与普通方块物品一致，后续会承载已编辑芯片的组件或 NBT 数据。</p>
+     */
+    public static final DeferredItem<BlockItem> ADVANCED_LOGIC_CHIP = ITEMS.register(
+            "advanced_logic_chip",
+            () -> new BlockItem(ModBlocks.ADVANCED_LOGIC_CHIP.get(), chipItemProperties())
+    );
+
+    /**
+     * 高级逻辑芯片方块物品。
+     *
+     * <p>高级芯片作为最高等级载体仍保持可堆叠，避免早期测试和创造模式使用成本过高。</p>
+     */
+    public static final DeferredItem<BlockItem> ELITE_LOGIC_CHIP = ITEMS.register(
+            "elite_logic_chip",
+            () -> new BlockItem(ModBlocks.ELITE_LOGIC_CHIP.get(), chipItemProperties())
+    );
 
     /**
      * 建筑师护目镜物品。
@@ -42,5 +73,14 @@ public final class ModItems {
      */
     public static void register(IEventBus eventBus) {
         ITEMS.register(eventBus);
+    }
+
+    /**
+     * 创建芯片方块物品通用属性。
+     *
+     * @return 默认 64 堆叠上限的芯片物品属性。
+     */
+    private static Item.Properties chipItemProperties() {
+        return new Item.Properties().stacksTo(64);
     }
 }

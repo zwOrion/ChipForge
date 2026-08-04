@@ -24,15 +24,20 @@ public final class ModCreativeTabs {
     /**
      * ChipForge 主创造模式物品栏。
      *
-     * <p>当前只展示护目镜；后续芯片方块、工坊、回收站和工具物品注册后会逐步加入 displayItems。</p>
+     * <p>当前展示三档芯片和护目镜；后续工坊、回收站和工具物品注册后会继续加入 displayItems。</p>
      */
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> CHIPFORGE_TAB = CREATIVE_TABS.register(
             "chipforge",
             () -> CreativeModeTab.builder()
                     .title(Component.translatable("itemGroup.chipforge"))
                     .withTabsBefore(CreativeModeTabs.REDSTONE_BLOCKS)
-                    .icon(() -> ModItems.ARCHITECT_GOGGLES.get().getDefaultInstance())
-                    .displayItems((parameters, output) -> output.accept(ModItems.ARCHITECT_GOGGLES.get()))
+                    .icon(() -> ModItems.BASIC_LOGIC_CHIP.get().getDefaultInstance())
+                    .displayItems((parameters, output) -> {
+                        output.accept(ModItems.BASIC_LOGIC_CHIP.get());
+                        output.accept(ModItems.ADVANCED_LOGIC_CHIP.get());
+                        output.accept(ModItems.ELITE_LOGIC_CHIP.get());
+                        output.accept(ModItems.ARCHITECT_GOGGLES.get());
+                    })
                     .build()
     );
 
