@@ -15,7 +15,7 @@
   "screen.chipforge.chip.name_label": "名称",
   "screen.chipforge.chip.name_input": "芯片名称",
   "screen.chipforge.chip.threshold_label": "阈值",
-  "screen.chipforge.chip.faces": "六面配置",
+  "screen.chipforge.chip.faces": "六面",
   "screen.chipforge.chip.face_button": "%s：%s",
   "chipforge.chip.face.down": "下",
   "chipforge.chip.face.up": "上",

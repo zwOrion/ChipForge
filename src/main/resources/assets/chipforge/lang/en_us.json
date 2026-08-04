@@ -15,7 +15,7 @@
   "screen.chipforge.chip.name_label": "Name",
   "screen.chipforge.chip.name_input": "Chip name",
   "screen.chipforge.chip.threshold_label": "Threshold",
-  "screen.chipforge.chip.faces": "Face Config",
+  "screen.chipforge.chip.faces": "Faces",
   "screen.chipforge.chip.face_button": "%s: %s",
   "chipforge.chip.face.down": "Down",
   "chipforge.chip.face.up": "Up",

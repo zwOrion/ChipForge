@@ -9,9 +9,11 @@ import com.github.zworion.chip.model.ChipStatus;
 import com.github.zworion.logic.model.LogicGraph;
 import com.github.zworion.network.payload.CureChipPayload;
 import com.github.zworion.network.payload.SaveDraftPayload;
+import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
@@ -22,6 +24,7 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 import java.util.EnumMap;
+import java.util.Map;
 
 /**
  * 芯片编辑器最小客户端界面。
@@ -39,6 +42,38 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * 当前占位 GUI 高度。
      */
     private static final int PANEL_HEIGHT = 210;
+
+    /**
+     * 顶部基础信息区左侧内边距。
+     */
+    private static final int CONTENT_LEFT = 12;
+
+    /**
+     * 六面状态按钮宽度。
+     *
+     * <p>按钮需要在 260 像素宽的临时面板内一排展示六个面，因此固定为紧凑尺寸，避免不同语言文本撑破布局。</p>
+     */
+    private static final int FACE_BUTTON_WIDTH = 34;
+
+    /**
+     * 六面状态按钮间距。
+     */
+    private static final int FACE_BUTTON_GAP = 6;
+
+    /**
+     * 输入面显示颜色。
+     */
+    private static final int INPUT_FACE_COLOR = 0xFF2E7D32;
+
+    /**
+     * 输出面显示颜色。
+     */
+    private static final int OUTPUT_FACE_COLOR = 0xFFC62828;
+
+    /**
+     * 禁用面显示颜色。
+     */
+    private static final int DISABLED_FACE_COLOR = 0xFF5F6368;
 
     /**
      * 芯片名称输入框最大长度。
@@ -163,25 +198,21 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         draftFaceConfig = menu.faceConfig();
         draftGraph = menu.graph();
 
-        nameEditBox = new EditBox(font, leftPos + 56, topPos + 30, 180, 18, Component.translatable("screen.chipforge.chip.name_input"));
+        nameEditBox = new EditBox(font, leftPos + 54, topPos + 28, 190, 18, Component.translatable("screen.chipforge.chip.name_input"));
         nameEditBox.setMaxLength(MAX_NAME_LENGTH);
         nameEditBox.setValue(menu.chipName());
         addRenderableWidget(nameEditBox);
 
-        addRenderableWidget(Button.builder(Component.literal("-"), button -> changeThreshold(-1))
-                .bounds(leftPos + 56, topPos + 56, 22, 18)
-                .build());
-        addRenderableWidget(Button.builder(Component.literal("+"), button -> changeThreshold(1))
-                .bounds(leftPos + 134, topPos + 56, 22, 18)
-                .build());
+        addRenderableWidget(new ThresholdSlider(leftPos + 54, topPos + 54, 190, 18, draftThreshold));
 
         int index = 0;
         for (Direction direction : Direction.values()) {
-            int x = leftPos + 16 + (index % 2) * 112;
-            int y = topPos + 96 + (index / 2) * 22;
+            int x = leftPos + CONTENT_LEFT + index * (FACE_BUTTON_WIDTH + FACE_BUTTON_GAP);
+            int y = topPos + 93;
             Button faceButton = Button.builder(faceButtonText(direction), button -> cycleFaceMode(direction))
-                    .bounds(x, y, 104, 18)
+                    .bounds(x, y, FACE_BUTTON_WIDTH, 20)
                     .build();
+            faceButton.setTooltip(faceTooltip(direction));
             faceButtons.put(direction, faceButton);
             addRenderableWidget(faceButton);
             index++;
@@ -195,15 +226,6 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
                 .build();
         refreshCureButton();
         addRenderableWidget(cureButton);
-    }
-
-    /**
-     * 调整草稿阈值。
-     *
-     * @param delta 阈值变化量，通常为 -1 或 +1。
-     */
-    private void changeThreshold(int delta) {
-        draftThreshold = Mth.clamp(draftThreshold + delta, 0, 15);
     }
 
     /**
@@ -221,6 +243,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         Button button = faceButtons.get(direction);
         if (button != null) {
             button.setMessage(faceButtonText(direction));
+            button.setTooltip(faceTooltip(direction));
         }
         refreshCureButton();
     }
@@ -317,6 +340,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         refreshCureButton();
         renderBackground(graphics, mouseX, mouseY, partialTick);
         super.render(graphics, mouseX, mouseY, partialTick);
+        renderFaceModeIndicators(graphics);
         renderTooltip(graphics, mouseX, mouseY);
     }
 
@@ -364,12 +388,11 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * @param graphics GUI 绘制上下文。
      */
     private void renderDraftLabels(GuiGraphics graphics) {
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.name_label"), 12, 35, MUTED_TEXT_COLOR, false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.threshold_label"), 12, 61, MUTED_TEXT_COLOR, false);
-        graphics.drawString(font, Component.literal(Integer.toString(draftThreshold)), 96, 61, TEXT_COLOR, false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.tier", menu.tier().displayName()), 12, 78, MUTED_TEXT_COLOR, false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.complexity", menu.complexity(), menu.tier().complexityLimit()), 118, 78, MUTED_TEXT_COLOR, false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.faces"), 12, 88, MUTED_TEXT_COLOR, false);
+        graphics.drawString(font, Component.translatable("screen.chipforge.chip.name_label"), CONTENT_LEFT, 33, MUTED_TEXT_COLOR, false);
+        graphics.drawString(font, Component.translatable("screen.chipforge.chip.threshold_label"), CONTENT_LEFT, 59, MUTED_TEXT_COLOR, false);
+        graphics.drawString(font, Component.translatable("screen.chipforge.chip.tier", menu.tier().displayName()), CONTENT_LEFT, 77, MUTED_TEXT_COLOR, false);
+        graphics.drawString(font, Component.translatable("screen.chipforge.chip.complexity", menu.complexity(), menu.tier().complexityLimit()), 118, 77, MUTED_TEXT_COLOR, false);
+        graphics.drawString(font, Component.translatable("screen.chipforge.chip.faces"), CONTENT_LEFT, 84, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.cure_count", menu.cureCount()), 12, imageHeight - 22, MUTED_TEXT_COLOR, false);
     }
 
@@ -389,10 +412,151 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * @return 包含方向和当前模式的按钮文案。
      */
     private Component faceButtonText(Direction direction) {
-        return Component.translatable(
+        return Component.literal(directionIcon(direction) + " " + faceModeIcon(draftFaceConfig.mode(direction)));
+    }
+
+    /**
+     * 创建单个面的悬浮提示。
+     *
+     * @param direction 芯片物理面。
+     * @return 展示完整方向名称和当前输入/输出/禁用状态的 Tooltip。
+     */
+    private Tooltip faceTooltip(Direction direction) {
+        return Tooltip.create(Component.translatable(
                 "screen.chipforge.chip.face_button",
                 Component.translatable("chipforge.chip.face." + direction.getName()),
                 Component.translatable("chipforge.chip.face_mode." + draftFaceConfig.mode(direction).serializedName())
-        );
+        ));
+    }
+
+    /**
+     * 在六面按钮上叠加颜色状态条。
+     *
+     * <p>按钮本身仍负责点击和键盘可访问性，颜色条只提供额外视觉编码：输入为绿、输出为红、禁用为灰。</p>
+     *
+     * @param graphics GUI 绘制上下文。
+     */
+    private void renderFaceModeIndicators(GuiGraphics graphics) {
+        if (menu.status() != ChipStatus.DRAFT) {
+            return;
+        }
+        for (Map.Entry<Direction, Button> entry : faceButtons.entrySet()) {
+            Button button = entry.getValue();
+            FaceMode mode = draftFaceConfig.mode(entry.getKey());
+            graphics.fill(button.getX() + 2, button.getY() + 2, button.getX() + 6, button.getY() + button.getHeight() - 2, faceModeColor(mode));
+        }
+    }
+
+    /**
+     * 获取物理方向的紧凑显示图标。
+     *
+     * @param direction 芯片物理面。
+     * @return 用于顶部六面状态按钮的单字符方向图标。
+     */
+    private static String directionIcon(Direction direction) {
+        return switch (direction) {
+            case DOWN -> "D";
+            case UP -> "U";
+            case NORTH -> "N";
+            case SOUTH -> "S";
+            case WEST -> "W";
+            case EAST -> "E";
+        };
+    }
+
+    /**
+     * 获取面模式的紧凑图标。
+     *
+     * @param mode 面模式。
+     * @return 输入为 I、输出为 O、禁用为 -。
+     */
+    private static String faceModeIcon(FaceMode mode) {
+        return switch (mode) {
+            case INPUT -> "I";
+            case OUTPUT -> "O";
+            case DISABLED -> "-";
+        };
+    }
+
+    /**
+     * 获取面模式颜色。
+     *
+     * @param mode 面模式。
+     * @return ARGB 颜色值。
+     */
+    private static int faceModeColor(FaceMode mode) {
+        return switch (mode) {
+            case INPUT -> INPUT_FACE_COLOR;
+            case OUTPUT -> OUTPUT_FACE_COLOR;
+            case DISABLED -> DISABLED_FACE_COLOR;
+        };
+    }
+
+    /**
+     * 阈值滑块控件。
+     *
+     * <p>滑块把 0-15 的整数阈值映射到 AbstractSliderButton 的 0.0-1.0 连续值。
+     * 每次拖动只更新客户端草稿阈值，保存和固化时仍由服务端执行范围校验。</p>
+     */
+    private final class ThresholdSlider extends AbstractSliderButton {
+        /**
+         * 构造阈值滑块。
+         *
+         * @param x 控件左上角 X 坐标。
+         * @param y 控件左上角 Y 坐标。
+         * @param width 控件宽度。
+         * @param height 控件高度。
+         * @param threshold 初始阈值。
+         */
+        private ThresholdSlider(int x, int y, int width, int height, int threshold) {
+            super(x, y, width, height, thresholdMessage(threshold), normalizeThreshold(threshold));
+        }
+
+        /**
+         * 根据当前滑块值刷新显示文案。
+         */
+        @Override
+        protected void updateMessage() {
+            setMessage(thresholdMessage(draftThreshold));
+        }
+
+        /**
+         * 将滑块值写回草稿阈值。
+         */
+        @Override
+        protected void applyValue() {
+            draftThreshold = thresholdFromSliderValue(value);
+            updateMessage();
+        }
+    }
+
+    /**
+     * 创建阈值滑块显示文案。
+     *
+     * @param threshold 当前阈值。
+     * @return 形如“阈值：8”的本地化文本。
+     */
+    private static Component thresholdMessage(int threshold) {
+        return Component.translatable("screen.chipforge.chip.threshold", threshold);
+    }
+
+    /**
+     * 将整数阈值转换为滑块标准值。
+     *
+     * @param threshold 当前阈值。
+     * @return 0.0-1.0 范围内的滑块值。
+     */
+    private static double normalizeThreshold(int threshold) {
+        return Mth.clamp(threshold, 0, 15) / 15.0D;
+    }
+
+    /**
+     * 将滑块标准值转换为整数阈值。
+     *
+     * @param value 0.0-1.0 范围内的滑块值。
+     * @return 0-15 范围内的整数阈值。
+     */
+    private static int thresholdFromSliderValue(double value) {
+        return Mth.clamp((int) Math.round(value * 15.0D), 0, 15);
     }
 }
