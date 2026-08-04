@@ -39,7 +39,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     /**
      * 当前占位 GUI 宽度。
      */
-    private static final int PANEL_WIDTH = 430;
+    private static final int PANEL_WIDTH = 520;
 
     /**
      * 当前占位 GUI 高度。
@@ -94,9 +94,54 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     private static final int SELECTED_ELEMENT_COLOR = 0xFFFFD54F;
 
     /**
+     * 输入引脚区左上角 X 坐标，使用面板相对坐标。
+     */
+    private static final int INPUT_PIN_LEFT = 126;
+
+    /**
+     * 输出引脚区左上角 X 坐标，使用面板相对坐标。
+     */
+    private static final int OUTPUT_PIN_LEFT = 318;
+
+    /**
+     * 引脚区顶部 Y 坐标，使用面板相对坐标。
+     */
+    private static final int PIN_TOP = 126;
+
+    /**
+     * 引脚区宽度。
+     */
+    private static final int PIN_PANEL_WIDTH = 42;
+
+    /**
+     * 引脚行高度。
+     */
+    private static final int PIN_ROW_HEIGHT = 15;
+
+    /**
+     * 引脚行间距。
+     */
+    private static final int PIN_ROW_GAP = 3;
+
+    /**
+     * 引脚节点尺寸。
+     */
+    private static final int PIN_NODE_SIZE = 6;
+
+    /**
+     * 引脚区背景色。
+     */
+    private static final int PIN_PANEL_COLOR = 0x6615171A;
+
+    /**
+     * 未匹配当前引脚区角色的面显示颜色。
+     */
+    private static final int PIN_INACTIVE_COLOR = 0xFF2B2F33;
+
+    /**
      * 中央画布左上角 X 坐标，使用面板相对坐标。
      */
-    private static final int CANVAS_LEFT = 128;
+    private static final int CANVAS_LEFT = 180;
 
     /**
      * 中央画布左上角 Y 坐标，使用面板相对坐标。
@@ -300,12 +345,12 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         draftFaceConfig = menu.faceConfig();
         draftGraph = menu.graph();
 
-        nameEditBox = new EditBox(font, leftPos + 54, topPos + 28, 250, 18, Component.translatable("screen.chipforge.chip.name_input"));
+        nameEditBox = new EditBox(font, leftPos + 54, topPos + 28, 310, 18, Component.translatable("screen.chipforge.chip.name_input"));
         nameEditBox.setMaxLength(MAX_NAME_LENGTH);
         nameEditBox.setValue(menu.chipName());
         addRenderableWidget(nameEditBox);
 
-        addRenderableWidget(new ThresholdSlider(leftPos + 54, topPos + 54, 250, 18, draftThreshold));
+        addRenderableWidget(new ThresholdSlider(leftPos + 54, topPos + 54, 310, 18, draftThreshold));
 
         int index = 0;
         for (Direction direction : Direction.values()) {
@@ -477,6 +522,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         renderFaceModeIndicators(graphics);
         renderElementPaletteSelection(graphics);
         renderCanvasHover(graphics, mouseX, mouseY);
+        renderPinTooltips(graphics, mouseX, mouseY);
         renderTooltip(graphics, mouseX, mouseY);
     }
 
@@ -495,6 +541,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         graphics.fill(leftPos, topPos + imageHeight - 1, leftPos + imageWidth, topPos + imageHeight, BORDER_COLOR);
         graphics.fill(leftPos, topPos, leftPos + 1, topPos + imageHeight, BORDER_COLOR);
         graphics.fill(leftPos + imageWidth - 1, topPos, leftPos + imageWidth, topPos + imageHeight, BORDER_COLOR);
+        renderPinPanels(graphics);
         renderCanvas(graphics);
     }
 
@@ -531,7 +578,9 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.complexity", menu.complexity(), menu.tier().complexityLimit()), 118, 77, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.faces"), CONTENT_LEFT, 84, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.elements"), PALETTE_LEFT, 116, MUTED_TEXT_COLOR, false);
+        graphics.drawString(font, Component.translatable("screen.chipforge.chip.input_pins"), INPUT_PIN_LEFT, 116, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.canvas"), CANVAS_LEFT, 116, MUTED_TEXT_COLOR, false);
+        graphics.drawString(font, Component.translatable("screen.chipforge.chip.output_pins"), OUTPUT_PIN_LEFT, 116, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.cure_count", menu.cureCount()), 12, imageHeight - 22, MUTED_TEXT_COLOR, false);
     }
 
@@ -625,6 +674,110 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
             graphics.fill(x, y + lineOffset, x + CANVAS_SIZE, y + lineOffset + 1, CANVAS_GRID_COLOR);
         }
         renderCanvasElements(graphics, x, y);
+    }
+
+    /**
+     * 绘制输入和输出引脚区。
+     *
+     * <p>两个引脚区都展示六个物理面，但只高亮与该区角色匹配的面：输入区高亮 INPUT，输出区高亮 OUTPUT。
+     * 这种布局让玩家能直接看到每个物理面当前是否可用于连线，同时为后续端口拖拽提供固定锚点。</p>
+     *
+     * @param graphics GUI 绘制上下文。
+     */
+    private void renderPinPanels(GuiGraphics graphics) {
+        if (menu.status() != ChipStatus.DRAFT) {
+            return;
+        }
+        renderPinPanel(graphics, INPUT_PIN_LEFT, true);
+        renderPinPanel(graphics, OUTPUT_PIN_LEFT, false);
+    }
+
+    /**
+     * 绘制单个引脚区。
+     *
+     * @param graphics GUI 绘制上下文。
+     * @param panelLeft 面板相对 X 坐标。
+     * @param inputPanel true 表示输入区，false 表示输出区。
+     */
+    private void renderPinPanel(GuiGraphics graphics, int panelLeft, boolean inputPanel) {
+        int x = leftPos + panelLeft;
+        int y = topPos + PIN_TOP;
+        int height = Direction.values().length * PIN_ROW_HEIGHT + (Direction.values().length - 1) * PIN_ROW_GAP;
+        graphics.fill(x, y, x + PIN_PANEL_WIDTH, y + height, PIN_PANEL_COLOR);
+        graphics.renderOutline(x, y, PIN_PANEL_WIDTH, height, BORDER_COLOR);
+
+        int index = 0;
+        for (Direction direction : Direction.values()) {
+            int rowY = y + index * (PIN_ROW_HEIGHT + PIN_ROW_GAP);
+            FaceMode mode = draftFaceConfig.mode(direction);
+            boolean active = inputPanel ? mode == FaceMode.INPUT : mode == FaceMode.OUTPUT;
+            int color = active ? faceModeColor(mode) : PIN_INACTIVE_COLOR;
+            int nodeX = inputPanel ? x + PIN_PANEL_WIDTH - PIN_NODE_SIZE - 4 : x + 4;
+            int labelX = inputPanel ? x + 5 : x + 14;
+            graphics.fill(nodeX, rowY + 4, nodeX + PIN_NODE_SIZE, rowY + 4 + PIN_NODE_SIZE, color);
+            graphics.renderOutline(nodeX, rowY + 4, PIN_NODE_SIZE, PIN_NODE_SIZE, active ? SELECTED_ELEMENT_COLOR : CANVAS_GRID_COLOR);
+            graphics.drawString(font, directionIcon(direction), labelX, rowY + 4, active ? TEXT_COLOR : MUTED_TEXT_COLOR, false);
+            index++;
+        }
+    }
+
+    /**
+     * 鼠标悬停在引脚区时显示完整引脚信息。
+     *
+     * @param graphics GUI 绘制上下文。
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     */
+    private void renderPinTooltips(GuiGraphics graphics, int mouseX, int mouseY) {
+        Optional<PinHover> hover = pinAt(mouseX, mouseY);
+        if (hover.isEmpty()) {
+            return;
+        }
+        PinHover pinHover = hover.get();
+        graphics.setTooltipForNextFrame(font, Component.translatable(
+                pinHover.inputPanel() ? "screen.chipforge.chip.input_pin_tooltip" : "screen.chipforge.chip.output_pin_tooltip",
+                Component.translatable("chipforge.chip.face." + pinHover.direction().getName()),
+                Component.translatable("chipforge.chip.face_mode." + draftFaceConfig.mode(pinHover.direction()).serializedName())
+        ), mouseX, mouseY);
+    }
+
+    /**
+     * 将鼠标坐标转换为引脚区悬停信息。
+     *
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     * @return 鼠标位于任一引脚区行内时返回对应方向和区域角色。
+     */
+    private Optional<PinHover> pinAt(int mouseX, int mouseY) {
+        Optional<PinHover> inputHover = pinAt(mouseX, mouseY, INPUT_PIN_LEFT, true);
+        if (inputHover.isPresent()) {
+            return inputHover;
+        }
+        return pinAt(mouseX, mouseY, OUTPUT_PIN_LEFT, false);
+    }
+
+    /**
+     * 将鼠标坐标转换为指定引脚区中的行。
+     *
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     * @param panelLeft 引脚区相对 X 坐标。
+     * @param inputPanel true 表示输入区，false 表示输出区。
+     * @return 鼠标位于该区某个方向行内时返回悬停信息。
+     */
+    private Optional<PinHover> pinAt(int mouseX, int mouseY, int panelLeft, boolean inputPanel) {
+        int x = leftPos + panelLeft;
+        int y = topPos + PIN_TOP;
+        int height = Direction.values().length * PIN_ROW_HEIGHT + (Direction.values().length - 1) * PIN_ROW_GAP;
+        if (mouseX < x || mouseX >= x + PIN_PANEL_WIDTH || mouseY < y || mouseY >= y + height) {
+            return Optional.empty();
+        }
+        int rowWithGap = mouseY - y;
+        int index = rowWithGap / (PIN_ROW_HEIGHT + PIN_ROW_GAP);
+        if (index >= Direction.values().length || rowWithGap % (PIN_ROW_HEIGHT + PIN_ROW_GAP) >= PIN_ROW_HEIGHT) {
+            return Optional.empty();
+        }
+        return Optional.of(new PinHover(Direction.values()[index], inputPanel));
     }
 
     /**
@@ -864,5 +1017,16 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * @param y 画布纵向格坐标。
      */
     private record CanvasCell(int x, int y) {
+    }
+
+    /**
+     * 引脚区悬停信息。
+     *
+     * <p>该结构只用于客户端 GUI 命中测试，不进入网络 payload，也不进入芯片静态 NBT。</p>
+     *
+     * @param direction 被悬停的物理面方向。
+     * @param inputPanel true 表示输入引脚区，false 表示输出引脚区。
+     */
+    private record PinHover(Direction direction, boolean inputPanel) {
     }
 }
