@@ -48,7 +48,7 @@ import static com.github.zworion.ChipForge.MODID;
  * @param containerId 客户端当前打开菜单的容器 ID，用于防止旧界面或伪造界面提交。
  * @param blockPos 芯片方块坐标，用于服务端重新定位目标 BlockEntity。
  * @param name 玩家输入的芯片名称。
- * @param threshold 全局真假判断阈值，合法范围为 0-15。
+ * @param threshold 全局真假判断阈值，合法范围为 1-15。
  * @param faceConfig 六个物理面的输入、输出、禁用配置。
  * @param graph 客户端当前草稿逻辑图。
  */

@@ -38,14 +38,14 @@ public final class ChipConfigurationValidator {
      *
      * @param current 服务端当前芯片快照。
      * @param name 玩家提交的芯片名称。
-     * @param threshold 玩家提交的全局阈值，必须为 0-15。
+     * @param threshold 玩家提交的全局阈值，必须为 1-15。
      * @param faceConfig 玩家提交的六面配置。
      * @param graph 待保存或固化的逻辑图。
      * @return 包含草稿快照、复杂度和错误信息的校验结果。
      */
     public static ChipConfigurationValidation validate(ChipSnapshot current, String name, int threshold, FaceConfig faceConfig, LogicGraph graph) {
         if (!ChipSnapshot.isThresholdInRange(threshold)) {
-            return ChipConfigurationValidation.failed(current, "阈值必须在 0-15 之间");
+            return ChipConfigurationValidation.failed(current, "阈值必须在 1-15 之间");
         }
 
         ChipSnapshot draft = current.withDraftData(name, threshold, faceConfig, graph);

@@ -37,7 +37,7 @@ public final class ChipNbtKeys {
     public static final String NAME = "name";
 
     /**
-     * 全局红石阈值字段，合法值为 0-15。
+     * 全局红石阈值字段，正常芯片合法值为 1-15。
      */
     public static final String THRESHOLD = "threshold";
 

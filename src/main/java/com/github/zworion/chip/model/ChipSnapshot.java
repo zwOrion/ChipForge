@@ -19,7 +19,7 @@ import java.util.UUID;
  * @param tier 芯片等级。
  * @param status 芯片生命周期状态。
  * @param name 玩家可编辑名称；空值会归一化为默认名称。
- * @param threshold 全局逻辑阈值，合法范围为 0-15。
+ * @param threshold 全局逻辑阈值，正常芯片合法范围为 1-15；熔毁芯片内部清理时固定写 0。
  * @param cureCount 已固化次数，调整不增加次数，再次固化才递增。
  * @param lastSealedComplexity 最后一次固化时的复杂度。
  * @param faceConfig 六个物理面的输入、输出、禁用配置。
@@ -50,9 +50,12 @@ public record ChipSnapshot(
     public static final int DEFAULT_THRESHOLD = 1;
 
     /**
-     * 红石信号阈值最小值。
+     * 正常芯片红石信号阈值最小值。
+     *
+     * <p>0 会让所有红石强度都被判断为真，编辑体验和玩家直觉都较差，因此正常芯片配置从 1 开始。
+     * 熔毁芯片清理数据时仍允许模型内部把 threshold 置 0，但不会走正常配置校验。</p>
      */
-    public static final int MIN_THRESHOLD = 0;
+    public static final int MIN_THRESHOLD = 1;
 
     /**
      * 红石信号阈值最大值。
@@ -146,7 +149,7 @@ public record ChipSnapshot(
      * 用编辑器提交的数据创建草稿快照。
      *
      * @param name 玩家输入名称；空白时会使用默认名称。
-     * @param threshold 全局阈值，必须在 0-15。
+     * @param threshold 全局阈值，必须在 1-15。
      * @param faceConfig 六面配置。
      * @param graph 内部逻辑图。
      * @return 状态为 DRAFT 的新快照。
@@ -273,7 +276,7 @@ public record ChipSnapshot(
         ensureNotBurnt();
         List<String> errors = new ArrayList<>();
         if (!isThresholdInRange(threshold)) {
-            errors.add("阈值必须在 0-15 之间");
+            errors.add("阈值必须在 1-15 之间");
         }
         errors.addAll(faceConfig.validateForLogicChip());
         if (lastSealedComplexity > tier.complexityLimit()) {
@@ -326,7 +329,7 @@ public record ChipSnapshot(
      * 判断阈值是否位于红石合法范围。
      *
      * @param threshold 待检查阈值。
-     * @return 阈值在 0-15 内时返回 true。
+     * @return 阈值在 1-15 内时返回 true。
      */
     public static boolean isThresholdInRange(int threshold) {
         return threshold >= MIN_THRESHOLD && threshold <= MAX_THRESHOLD;
@@ -353,7 +356,7 @@ public record ChipSnapshot(
      */
     private static void requireThresholdInRange(int threshold) {
         if (!isThresholdInRange(threshold)) {
-            throw new IllegalArgumentException("threshold must be between 0 and 15");
+            throw new IllegalArgumentException("threshold must be between 1 and 15");
         }
     }
 

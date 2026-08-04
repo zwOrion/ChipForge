@@ -32,12 +32,13 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * 芯片编辑器最小客户端界面。
  *
- * <p>该界面当前承担草稿保存和固化链路所需的最小编辑能力：名称、阈值、六面模式、保存按钮和固化按钮。
- * 真正的芯片画布、元件库、连线操作和固化材料展示会在后续 8.x GUI 阶段逐步补齐。</p>
+ * <p>该界面承担草稿保存、固化链路和 v0.1.0 的基础画布编辑能力：名称、阈值、六面输入输出、
+ * 元件选择、点击放置、拖拽移动、画布平移和缩放。连线、撤销重做和元件参数编辑会在后续 GUI 阶段继续补齐。</p>
  */
 public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMenu> {
     /**
@@ -49,14 +50,18 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     private static final LogicGraphEngine LOGIC_ENGINE = new DefaultLogicGraphEngine();
 
     /**
-     * 当前占位 GUI 宽度。
+     * 当前 GUI 宽度。
+     *
+     * <p>宽度控制在常见高 GUI 缩放下仍能完整显示的范围内，避免 520 像素级面板在小窗口或高缩放下横向溢出。</p>
      */
-    private static final int PANEL_WIDTH = 520;
+    private static final int PANEL_WIDTH = 420;
 
     /**
-     * 当前占位 GUI 高度。
+     * 当前 GUI 高度。
+     *
+     * <p>高度压缩到 240 像素以内，保证底部保存、固化、复杂度和固化次数在高 GUI 缩放下不会被屏幕裁掉。</p>
      */
-    private static final int PANEL_HEIGHT = 300;
+    private static final int PANEL_HEIGHT = 236;
 
     /**
      * 顶部基础信息区左侧内边距。
@@ -64,16 +69,16 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     private static final int CONTENT_LEFT = 12;
 
     /**
-     * 六面状态按钮宽度。
-     *
-     * <p>按钮需要在 260 像素宽的临时面板内一排展示六个面，因此固定为紧凑尺寸，避免不同语言文本撑破布局。</p>
+     * 顶部输入框和滑块标签宽度。
      */
-    private static final int FACE_BUTTON_WIDTH = 34;
+    private static final int TOP_LABEL_WIDTH = 28;
 
     /**
-     * 六面状态按钮间距。
+     * 顶部输入框和阈值滑块宽度。
+     *
+     * <p>该值给右侧等级和复杂度文本保留空间，避免顶部控件在中文环境下互相覆盖。</p>
      */
-    private static final int FACE_BUTTON_GAP = 6;
+    private static final int TOP_CONTROL_WIDTH = 176;
 
     /**
      * 左侧元件库起始 X 坐标，使用面板相对坐标。
@@ -83,17 +88,19 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     /**
      * 左侧元件库起始 Y 坐标，使用面板相对坐标。
      */
-    private static final int PALETTE_TOP = 126;
+    private static final int PALETTE_TOP = 84;
 
     /**
      * 元件库单个按钮宽度。
+     *
+     * <p>元件库只显示短标签，完整名称放入 Tooltip，避免大型按钮占用画布区域。</p>
      */
-    private static final int PALETTE_BUTTON_WIDTH = 48;
+    private static final int PALETTE_BUTTON_WIDTH = 22;
 
     /**
      * 元件库单个按钮高度。
      */
-    private static final int PALETTE_BUTTON_HEIGHT = 18;
+    private static final int PALETTE_BUTTON_HEIGHT = 14;
 
     /**
      * 元件库按钮间距。
@@ -115,32 +122,32 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     /**
      * 输入引脚区左上角 X 坐标，使用面板相对坐标。
      */
-    private static final int INPUT_PIN_LEFT = 126;
+    private static final int INPUT_PIN_LEFT = 68;
 
     /**
      * 输出引脚区左上角 X 坐标，使用面板相对坐标。
      */
-    private static final int OUTPUT_PIN_LEFT = 318;
+    private static final int OUTPUT_PIN_LEFT = 268;
 
     /**
      * 引脚区顶部 Y 坐标，使用面板相对坐标。
      */
-    private static final int PIN_TOP = 126;
+    private static final int PIN_TOP = 84;
 
     /**
      * 引脚区宽度。
      */
-    private static final int PIN_PANEL_WIDTH = 42;
+    private static final int PIN_PANEL_WIDTH = 54;
 
     /**
      * 引脚行高度。
      */
-    private static final int PIN_ROW_HEIGHT = 15;
+    private static final int PIN_ROW_HEIGHT = 13;
 
     /**
      * 引脚行间距。
      */
-    private static final int PIN_ROW_GAP = 3;
+    private static final int PIN_ROW_GAP = 2;
 
     /**
      * 引脚节点尺寸。
@@ -158,39 +165,6 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     private static final int PIN_INACTIVE_COLOR = 0xFF2B2F33;
 
     /**
-     * 右侧输入信号调试区左上角 X 坐标，使用面板相对坐标。
-     *
-     * <p>该区域位于输出引脚区右侧，当前只展示随六面配置变化的调试占位值。
-     * 后续接入实时输入信号同步时，应保持该固定坐标，避免影响画布和引脚区布局。</p>
-     */
-    private static final int SIGNAL_DEBUG_LEFT = 376;
-
-    /**
-     * 右侧输入信号调试区顶部 Y 坐标，使用面板相对坐标。
-     */
-    private static final int SIGNAL_DEBUG_TOP = 126;
-
-    /**
-     * 右侧输入信号调试区宽度。
-     */
-    private static final int SIGNAL_DEBUG_WIDTH = 130;
-
-    /**
-     * 右侧输入信号调试区单行高度。
-     */
-    private static final int SIGNAL_DEBUG_ROW_HEIGHT = 15;
-
-    /**
-     * 右侧输入信号调试区单行间距。
-     */
-    private static final int SIGNAL_DEBUG_ROW_GAP = 3;
-
-    /**
-     * 右侧输入信号调试区背景色。
-     */
-    private static final int SIGNAL_DEBUG_PANEL_COLOR = 0x6615171A;
-
-    /**
      * 输入信号调试区数值条背景色。
      */
     private static final int SIGNAL_DEBUG_BAR_BACKGROUND_COLOR = 0xFF2B2F33;
@@ -203,29 +177,29 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     /**
      * 底部复杂度显示区左侧 X 坐标，使用面板相对坐标。
      */
-    private static final int BOTTOM_COMPLEXITY_LEFT = 128;
+    private static final int BOTTOM_COMPLEXITY_LEFT = 84;
 
     /**
      * 底部复杂度显示区文字 Y 坐标，使用面板相对坐标。
      *
      * <p>该行与底部固化次数和按钮共处同一底栏，必须保持紧凑，避免挤压保存草稿/固化按钮。</p>
      */
-    private static final int BOTTOM_COMPLEXITY_TEXT_TOP = 278;
+    private static final int BOTTOM_COMPLEXITY_TEXT_TOP = 220;
 
     /**
      * 底部复杂度进度条左侧 X 坐标，使用面板相对坐标。
      */
-    private static final int BOTTOM_COMPLEXITY_BAR_LEFT = 242;
+    private static final int BOTTOM_COMPLEXITY_BAR_LEFT = 180;
 
     /**
      * 底部复杂度进度条顶部 Y 坐标，使用面板相对坐标。
      */
-    private static final int BOTTOM_COMPLEXITY_BAR_TOP = 280;
+    private static final int BOTTOM_COMPLEXITY_BAR_TOP = 223;
 
     /**
      * 底部复杂度进度条宽度。
      */
-    private static final int BOTTOM_COMPLEXITY_BAR_WIDTH = 100;
+    private static final int BOTTOM_COMPLEXITY_BAR_WIDTH = 80;
 
     /**
      * 底部复杂度进度条高度。
@@ -255,12 +229,12 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     /**
      * 中央画布左上角 X 坐标，使用面板相对坐标。
      */
-    private static final int CANVAS_LEFT = 180;
+    private static final int CANVAS_LEFT = 132;
 
     /**
      * 中央画布左上角 Y 坐标，使用面板相对坐标。
      */
-    private static final int CANVAS_TOP = 126;
+    private static final int CANVAS_TOP = 84;
 
     /**
      * 画布网格行列数量。
@@ -320,9 +294,11 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     private static final int CANVAS_BACKGROUND_COLOR = 0xFF15171A;
 
     /**
-     * 画布网格线颜色。
+     * 画布坐标点颜色。
+     *
+     * <p>画布使用弱化的点阵参考线，而不是完整格线，视觉上更接近节点编辑器，同时保留缩放和平移时的坐标感。</p>
      */
-    private static final int CANVAS_GRID_COLOR = 0xFF3C4043;
+    private static final int CANVAS_DOT_COLOR = 0xFF34383D;
 
     /**
      * 画布悬停格颜色。
@@ -398,7 +374,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     /**
      * 草稿状态下当前编辑的阈值。
      *
-     * <p>客户端只做交互限制，服务端仍会在保存 payload 中重新校验 0-15 范围。</p>
+     * <p>客户端只做交互限制，服务端仍会在保存 payload 中重新校验 1-15 范围。</p>
      */
     private int draftThreshold;
 
@@ -412,15 +388,15 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     /**
      * 草稿状态下当前编辑的逻辑图。
      *
-     * <p>当前最小 GUI 还没有画布操作，因此该字段初始化为菜单同步的图并原样提交。
-     * 后续实现元件拖拽和连线后，所有画布编辑都应修改该字段，再由保存/固化 payload 发回服务端。</p>
+     * <p>该字段初始化为菜单同步的图。点击放置、拖拽移动和后续连线编辑都会替换为新的不可变图实例，
+     * 保存草稿和固化时再由 payload 发回服务端。</p>
      */
     private LogicGraph draftGraph;
 
     /**
      * 当前从左侧元件库中选中的元件类型。
      *
-     * <p>该字段只表达客户端编辑意图。当前阶段尚未实现画布放置，后续中央 8x8 画布会读取该值创建 LogicElement。</p>
+     * <p>该字段只表达客户端编辑意图。玩家点击元件库后，再短点画布空白位置即可创建对应 LogicElement。</p>
      */
     private ElementType selectedElementType = ElementType.AND;
 
@@ -481,11 +457,28 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     private int lastCanvasPanMouseY;
 
     /**
-     * 六面配置按钮缓存。
+     * 空白画布按下时记录的起始鼠标 X 坐标。
      *
-     * <p>切换任意面模式后会刷新对应按钮文案，避免重建整个界面。</p>
+     * <p>该字段用于区分“短点放置元件”和“拖动画布平移”，避免玩家尝试拖动画布时误放置元件。</p>
      */
-    private final EnumMap<Direction, Button> faceButtons = new EnumMap<>(Direction.class);
+    private int canvasPressMouseX;
+
+    /**
+     * 空白画布按下时记录的起始鼠标 Y 坐标。
+     */
+    private int canvasPressMouseY;
+
+    /**
+     * 当前空白画布按下后是否已经形成拖拽。
+     *
+     * <p>只有未形成拖拽的释放才会放置元件；拖拽过的释放只结束平移。</p>
+     */
+    private boolean canvasDragged;
+
+    /**
+     * 空白画布短点释放时准备放置元件的逻辑坐标。
+     */
+    private CanvasCell pendingPlacementCell;
 
     /**
      * 元件库按钮缓存。
@@ -521,7 +514,6 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     @Override
     protected void init() {
         super.init();
-        faceButtons.clear();
         elementButtons.clear();
         cureButton = null;
         if (menu.status() == ChipStatus.SEALED) {
@@ -544,37 +536,24 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * 初始化草稿编辑控件。
      */
     private void initDraftControls() {
-        draftThreshold = menu.threshold();
+        draftThreshold = Mth.clamp(menu.threshold(), 1, 15);
         draftFaceConfig = menu.faceConfig();
         draftGraph = menu.graph();
 
-        nameEditBox = new EditBox(font, leftPos + 54, topPos + 28, 310, 18, Component.translatable("screen.chipforge.chip.name_input"));
+        nameEditBox = new EditBox(font, leftPos + CONTENT_LEFT + TOP_LABEL_WIDTH, topPos + 25, TOP_CONTROL_WIDTH, 14, Component.translatable("screen.chipforge.chip.name_input"));
         nameEditBox.setMaxLength(MAX_NAME_LENGTH);
         nameEditBox.setValue(menu.chipName());
         addRenderableWidget(nameEditBox);
 
-        addRenderableWidget(new ThresholdSlider(leftPos + 54, topPos + 54, 310, 18, draftThreshold));
-
-        int index = 0;
-        for (Direction direction : Direction.values()) {
-            int x = leftPos + CONTENT_LEFT + index * (FACE_BUTTON_WIDTH + FACE_BUTTON_GAP);
-            int y = topPos + 93;
-            Button faceButton = Button.builder(faceButtonText(direction), button -> cycleFaceMode(direction))
-                    .bounds(x, y, FACE_BUTTON_WIDTH, 20)
-                    .build();
-            faceButton.setTooltip(faceTooltip(direction));
-            faceButtons.put(direction, faceButton);
-            addRenderableWidget(faceButton);
-            index++;
-        }
+        addRenderableWidget(new ThresholdSlider(leftPos + CONTENT_LEFT + TOP_LABEL_WIDTH, topPos + 44, TOP_CONTROL_WIDTH, 12, draftThreshold));
 
         initElementPalette();
 
         addRenderableWidget(Button.builder(Component.translatable("button.chipforge.chip.save_draft"), button -> sendSaveDraft())
-                .bounds(leftPos + imageWidth - 150, topPos + imageHeight - 28, 64, 20)
+                .bounds(leftPos + imageWidth - 134, topPos + imageHeight - 20, 60, 16)
                 .build());
         cureButton = Button.builder(Component.translatable("button.chipforge.chip.cure"), button -> sendCure())
-                .bounds(leftPos + imageWidth - 80, topPos + imageHeight - 28, 64, 20)
+                .bounds(leftPos + imageWidth - 68, topPos + imageHeight - 20, 56, 16)
                 .build();
         refreshCureButton();
         addRenderableWidget(cureButton);
@@ -584,14 +563,14 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * 初始化左侧元件库。
      *
      * <p>元件库以 ElementType 注册顺序展示 v0.1.0 支持的所有纯组合逻辑元件。
-     * 点击按钮只更新 selectedElementType，后续画布任务会负责把选中元件放入草稿图。</p>
+     * 按钮只显示短标签，完整名称和复杂度通过 Tooltip 展示；点击后，短点画布空白位置即可放置该元件。</p>
      */
     private void initElementPalette() {
         int index = 0;
         for (ElementType elementType : ElementType.values()) {
             int x = leftPos + PALETTE_LEFT + (index % 2) * (PALETTE_BUTTON_WIDTH + PALETTE_BUTTON_GAP);
             int y = topPos + PALETTE_TOP + (index / 2) * (PALETTE_BUTTON_HEIGHT + PALETTE_BUTTON_GAP);
-            Button button = Button.builder(elementButtonText(elementType), ignored -> selectElementType(elementType))
+            Button button = Button.builder(Component.literal(elementAbbreviation(elementType)), ignored -> selectElementType(elementType))
                     .bounds(x, y, PALETTE_BUTTON_WIDTH, PALETTE_BUTTON_HEIGHT)
                     .build();
             button.setTooltip(elementTooltip(elementType));
@@ -611,22 +590,17 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     }
 
     /**
-     * 循环切换指定物理面的模式。
+     * 通过画布左右侧引脚列切换指定物理面的模式。
      *
-     * @param direction 要切换的芯片物理面。
+     * <p>点击左侧输入列会在 INPUT 和 DISABLED 之间切换；点击右侧输出列会在 OUTPUT 和 DISABLED 之间切换。
+     * 如果当前面已经是另一种角色，则直接切换到点击列对应的角色，符合“一个面一个引脚”的配置规则。</p>
+     *
+     * @param pinHover 被点击的引脚列和方向。
      */
-    private void cycleFaceMode(Direction direction) {
-        FaceMode nextMode = switch (draftFaceConfig.mode(direction)) {
-            case DISABLED -> FaceMode.INPUT;
-            case INPUT -> FaceMode.OUTPUT;
-            case OUTPUT -> FaceMode.DISABLED;
-        };
-        draftFaceConfig = draftFaceConfig.withMode(direction, nextMode);
-        Button button = faceButtons.get(direction);
-        if (button != null) {
-            button.setMessage(faceButtonText(direction));
-            button.setTooltip(faceTooltip(direction));
-        }
+    private void toggleFaceModeFromPin(PinHover pinHover) {
+        FaceMode targetMode = pinHover.inputPanel() ? FaceMode.INPUT : FaceMode.OUTPUT;
+        FaceMode nextMode = draftFaceConfig.mode(pinHover.direction()) == targetMode ? FaceMode.DISABLED : targetMode;
+        draftFaceConfig = draftFaceConfig.withMode(pinHover.direction(), nextMode);
         refreshCureButton();
     }
 
@@ -722,20 +696,19 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         refreshCureButton();
         renderBackground(graphics, mouseX, mouseY, partialTick);
         super.render(graphics, mouseX, mouseY, partialTick);
-        renderFaceModeIndicators(graphics);
         renderElementPaletteSelection(graphics);
         renderCanvasHover(graphics, mouseX, mouseY);
         renderCanvasElementSelection(graphics);
         renderPinTooltips(graphics, mouseX, mouseY);
-        renderSignalDebugTooltip(graphics, mouseX, mouseY);
         renderTooltip(graphics, mouseX, mouseY);
     }
 
     /**
-     * 处理画布元件点击选中。
+     * 处理引脚列点击、画布元件点击选中和画布空白短点放置。
      *
-     * <p>该方法只响应草稿状态下的鼠标左键。点击已有元件会记录其 ID 并刷新高亮；
-     * 点击画布空白格会清空当前选中态，为后续拖拽移动和删除操作提供明确的目标状态。</p>
+     * <p>该方法只响应草稿状态下的鼠标左键。点击左右引脚列会切换对应面的输入/输出状态；
+     * 点击已有元件会记录其 ID 并允许拖拽移动；点击画布空白位置时先记录候选放置点，
+     * 如果释放前没有形成拖拽，则在该位置创建当前选中的元件。</p>
      *
      * @param event 当前 Minecraft 客户端鼠标按键事件，包含鼠标坐标、按钮和修饰键。
      * @param doubleClick true 表示当前点击被 Minecraft 判定为双击。
@@ -743,11 +716,26 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      */
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        if (event.button() == 0 && menu.status() == ChipStatus.DRAFT && canvasCellAt((int) event.x(), (int) event.y()).isPresent()) {
+        if (event.button() == 0 && menu.status() == ChipStatus.DRAFT) {
+            Optional<PinHover> pinHover = pinAt((int) event.x(), (int) event.y());
+            if (pinHover.isPresent()) {
+                toggleFaceModeFromPin(pinHover.get());
+                return true;
+            }
+        }
+        if (event.button() == 0 && menu.status() == ChipStatus.DRAFT) {
+            Optional<CanvasCell> clickedCell = canvasCellAt((int) event.x(), (int) event.y());
+            if (clickedCell.isEmpty()) {
+                return super.mouseClicked(event, doubleClick);
+            }
             Optional<LogicElement> clickedElement = elementAt((int) event.x(), (int) event.y());
             selectedElementId = clickedElement.map(LogicElement::id).orElse(null);
             draggingElementId = selectedElementId;
             panningCanvas = clickedElement.isEmpty();
+            pendingPlacementCell = clickedElement.isEmpty() ? clickedCell.get() : null;
+            canvasDragged = false;
+            canvasPressMouseX = (int) event.x();
+            canvasPressMouseY = (int) event.y();
             lastCanvasPanMouseX = (int) event.x();
             lastCanvasPanMouseY = (int) event.y();
             return true;
@@ -756,10 +744,11 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     }
 
     /**
-     * 处理画布元件拖拽移动。
+     * 处理画布元件拖拽移动和空白画布平移。
      *
      * <p>拖拽移动以 8x8 画布格为单位，而不是像素级自由移动。这样可以保证逻辑图坐标保持离散稳定，
-     * 并与端口连线、保存 payload 和后续撤销重做快照使用同一套坐标语义。</p>
+     * 并与端口连线、保存 payload 和后续撤销重做快照使用同一套坐标语义。
+     * 空白区域拖拽仍然平移画布，但短点释放会被解释为放置当前元件。</p>
      *
      * @param event 当前 Minecraft 客户端鼠标按键事件，包含鼠标坐标和按钮。
      * @param dragX 本次拖拽的横向位移，由 Minecraft 事件系统提供。
@@ -773,6 +762,9 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
             return true;
         }
         if (event.button() == 0 && panningCanvas && menu.status() == ChipStatus.DRAFT) {
+            if (Math.abs((int) event.x() - canvasPressMouseX) >= 3 || Math.abs((int) event.y() - canvasPressMouseY) >= 3) {
+                canvasDragged = true;
+            }
             panCanvasWithMouse((int) event.x(), (int) event.y());
             return true;
         }
@@ -782,7 +774,8 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     /**
      * 处理鼠标释放并结束画布拖拽状态。
      *
-     * <p>拖拽状态必须在释放左键时清理，避免后续鼠标移动继续误改草稿图。</p>
+     * <p>拖拽状态必须在释放左键时清理，避免后续鼠标移动继续误改草稿图。
+     * 如果玩家只是短点画布空白位置，则在释放时执行元件放置，和视觉画图类工具的“选工具后点画布”交互一致。</p>
      *
      * @param event 当前 Minecraft 客户端鼠标按键事件。
      * @return 本界面是否处理了该释放事件。
@@ -790,8 +783,12 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
         if (event.button() == 0 && (draggingElementId != null || panningCanvas)) {
+            if (panningCanvas && !canvasDragged && pendingPlacementCell != null) {
+                placeSelectedElementAt(pendingPlacementCell);
+            }
             draggingElementId = null;
             panningCanvas = false;
+            pendingPlacementCell = null;
             return true;
         }
         return super.mouseReleased(event);
@@ -840,7 +837,6 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         graphics.fill(leftPos + imageWidth - 1, topPos, leftPos + imageWidth, topPos + imageHeight, BORDER_COLOR);
         renderPinPanels(graphics);
         renderCanvas(graphics);
-        renderSignalDebugPanel(graphics);
         renderBottomComplexityBar(graphics);
     }
 
@@ -871,18 +867,16 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * @param graphics GUI 绘制上下文。
      */
     private void renderDraftLabels(GuiGraphics graphics) {
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.name_label"), CONTENT_LEFT, 33, MUTED_TEXT_COLOR, false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.threshold_label"), CONTENT_LEFT, 59, MUTED_TEXT_COLOR, false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.tier", menu.tier().displayName()), CONTENT_LEFT, 77, MUTED_TEXT_COLOR, false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.complexity", currentDraftComplexity(), menu.tier().complexityLimit()), 118, 77, MUTED_TEXT_COLOR, false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.faces"), CONTENT_LEFT, 84, MUTED_TEXT_COLOR, false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.elements"), PALETTE_LEFT, 116, MUTED_TEXT_COLOR, false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.input_pins"), INPUT_PIN_LEFT, 116, MUTED_TEXT_COLOR, false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.canvas"), CANVAS_LEFT, 116, MUTED_TEXT_COLOR, false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.canvas_zoom", canvasZoomPercent), CANVAS_LEFT + 48, 116, MUTED_TEXT_COLOR, false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.output_pins"), OUTPUT_PIN_LEFT, 116, MUTED_TEXT_COLOR, false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.input_signal_debug"), SIGNAL_DEBUG_LEFT, 116, MUTED_TEXT_COLOR, false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.cure_count", menu.cureCount()), 12, imageHeight - 22, MUTED_TEXT_COLOR, false);
+        graphics.drawString(font, Component.translatable("screen.chipforge.chip.name_label"), CONTENT_LEFT, 28, MUTED_TEXT_COLOR, false);
+        graphics.drawString(font, Component.translatable("screen.chipforge.chip.threshold_label"), CONTENT_LEFT, 46, MUTED_TEXT_COLOR, false);
+        graphics.drawString(font, Component.translatable("screen.chipforge.chip.tier", menu.tier().displayName()), 228, 28, MUTED_TEXT_COLOR, false);
+        graphics.drawString(font, Component.translatable("screen.chipforge.chip.complexity", currentDraftComplexity(), menu.tier().complexityLimit()), 228, 46, complexityTextColor(), false);
+        graphics.drawString(font, Component.translatable("screen.chipforge.chip.elements"), PALETTE_LEFT, 72, MUTED_TEXT_COLOR, false);
+        graphics.drawString(font, Component.translatable("screen.chipforge.chip.input_pins"), INPUT_PIN_LEFT, 72, MUTED_TEXT_COLOR, false);
+        graphics.drawString(font, Component.translatable("screen.chipforge.chip.canvas"), CANVAS_LEFT, 72, MUTED_TEXT_COLOR, false);
+        graphics.drawString(font, Component.translatable("screen.chipforge.chip.canvas_zoom", canvasZoomPercent), CANVAS_LEFT + 38, 72, MUTED_TEXT_COLOR, false);
+        graphics.drawString(font, Component.translatable("screen.chipforge.chip.output_pins"), OUTPUT_PIN_LEFT, 72, MUTED_TEXT_COLOR, false);
+        graphics.drawString(font, Component.translatable("screen.chipforge.chip.cure_count", menu.cureCount()), CONTENT_LEFT, imageHeight - 16, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.complexity", currentDraftComplexity(), menu.tier().complexityLimit()), BOTTOM_COMPLEXITY_LEFT, BOTTOM_COMPLEXITY_TEXT_TOP, complexityTextColor(), false);
     }
 
@@ -893,48 +887,6 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      */
     private Component statusText() {
         return Component.translatable("chipforge.chip.status." + menu.status().serializedName());
-    }
-
-    /**
-     * 创建单个面的按钮文案。
-     *
-     * @param direction 芯片物理面。
-     * @return 包含方向和当前模式的按钮文案。
-     */
-    private Component faceButtonText(Direction direction) {
-        return Component.literal(directionIcon(direction) + " " + faceModeIcon(draftFaceConfig.mode(direction)));
-    }
-
-    /**
-     * 创建单个面的悬浮提示。
-     *
-     * @param direction 芯片物理面。
-     * @return 展示完整方向名称和当前输入/输出/禁用状态的 Tooltip。
-     */
-    private Tooltip faceTooltip(Direction direction) {
-        return Tooltip.create(Component.translatable(
-                "screen.chipforge.chip.face_button",
-                Component.translatable("chipforge.chip.face." + direction.getName()),
-                Component.translatable("chipforge.chip.face_mode." + draftFaceConfig.mode(direction).serializedName())
-        ));
-    }
-
-    /**
-     * 在六面按钮上叠加颜色状态条。
-     *
-     * <p>按钮本身仍负责点击和键盘可访问性，颜色条只提供额外视觉编码：输入为绿、输出为红、禁用为灰。</p>
-     *
-     * @param graphics GUI 绘制上下文。
-     */
-    private void renderFaceModeIndicators(GuiGraphics graphics) {
-        if (menu.status() != ChipStatus.DRAFT) {
-            return;
-        }
-        for (Map.Entry<Direction, Button> entry : faceButtons.entrySet()) {
-            Button button = entry.getValue();
-            FaceMode mode = draftFaceConfig.mode(entry.getKey());
-            graphics.fill(button.getX() + 2, button.getY() + 2, button.getX() + 6, button.getY() + button.getHeight() - 2, faceModeColor(mode));
-        }
     }
 
     /**
@@ -955,10 +907,10 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     }
 
     /**
-     * 绘制中央 8x8 画布。
+     * 绘制中央画布。
      *
-     * <p>当前画布只负责展示网格和已有元件位置。后续点击放置、拖拽移动和连线操作会复用这里的坐标体系，
-     * 保证视觉网格和逻辑图中的 x/y 坐标一致。</p>
+     * <p>画布使用弱化点阵作为坐标参考，不绘制完整格线，避免界面看起来像固定方格棋盘。
+     * 逻辑坐标仍然是离散整数，保证保存、拖拽和后续连线校验可以稳定落到同一套模型。</p>
      *
      * @param graphics GUI 绘制上下文。
      */
@@ -972,12 +924,14 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         int y = topPos + CANVAS_TOP;
         graphics.enableScissor(x, y, x + CANVAS_SIZE, y + CANVAS_SIZE);
         graphics.fill(x, y, x + CANVAS_SIZE, y + CANVAS_SIZE, CANVAS_BACKGROUND_COLOR);
-        for (int lineOffset = 0; lineOffset <= CANVAS_SIZE; lineOffset += cellSize) {
-            graphics.fill(x + lineOffset, y, x + lineOffset + 1, y + CANVAS_SIZE, CANVAS_GRID_COLOR);
-            graphics.fill(x, y + lineOffset, x + CANVAS_SIZE, y + lineOffset + 1, CANVAS_GRID_COLOR);
+        for (int dotX = 0; dotX < CANVAS_SIZE; dotX += cellSize) {
+            for (int dotY = 0; dotY < CANVAS_SIZE; dotY += cellSize) {
+                graphics.fill(x + dotX, y + dotY, x + dotX + 1, y + dotY + 1, CANVAS_DOT_COLOR);
+            }
         }
         renderCanvasElements(graphics, x, y);
         graphics.disableScissor();
+        graphics.renderOutline(x, y, CANVAS_SIZE, CANVAS_SIZE, BORDER_COLOR);
     }
 
     /**
@@ -1016,46 +970,18 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
             FaceMode mode = draftFaceConfig.mode(direction);
             boolean active = inputPanel ? mode == FaceMode.INPUT : mode == FaceMode.OUTPUT;
             int color = active ? faceModeColor(mode) : PIN_INACTIVE_COLOR;
-            int nodeX = inputPanel ? x + PIN_PANEL_WIDTH - PIN_NODE_SIZE - 4 : x + 4;
-            int labelX = inputPanel ? x + 5 : x + 14;
-            graphics.fill(nodeX, rowY + 4, nodeX + PIN_NODE_SIZE, rowY + 4 + PIN_NODE_SIZE, color);
-            graphics.renderOutline(nodeX, rowY + 4, PIN_NODE_SIZE, PIN_NODE_SIZE, active ? SELECTED_ELEMENT_COLOR : CANVAS_GRID_COLOR);
-            graphics.drawString(font, directionIcon(direction), labelX, rowY + 4, active ? TEXT_COLOR : MUTED_TEXT_COLOR, false);
-            index++;
-        }
-    }
-
-    /**
-     * 绘制右侧输入信号调试区。
-     *
-     * <p>当前 v0.1.0 GUI 还没有服务端到客户端的实时红石信号同步，因此这里固定读取占位值 0。
-     * 面板仍然完整展示六个方向，并只高亮配置为 INPUT 的物理面，让玩家在编辑阶段能核对“哪些面会作为输入”。</p>
-     *
-     * @param graphics GUI 绘制上下文。
-     */
-    private void renderSignalDebugPanel(GuiGraphics graphics) {
-        if (menu.status() != ChipStatus.DRAFT) {
-            return;
-        }
-
-        int x = leftPos + SIGNAL_DEBUG_LEFT;
-        int y = topPos + SIGNAL_DEBUG_TOP;
-        int height = Direction.values().length * SIGNAL_DEBUG_ROW_HEIGHT
-                + (Direction.values().length - 1) * SIGNAL_DEBUG_ROW_GAP;
-        graphics.fill(x, y, x + SIGNAL_DEBUG_WIDTH, y + height, SIGNAL_DEBUG_PANEL_COLOR);
-        graphics.renderOutline(x, y, SIGNAL_DEBUG_WIDTH, height, BORDER_COLOR);
-
-        int index = 0;
-        for (Direction direction : Direction.values()) {
-            int rowY = y + index * (SIGNAL_DEBUG_ROW_HEIGHT + SIGNAL_DEBUG_ROW_GAP);
-            FaceMode mode = draftFaceConfig.mode(direction);
-            int signal = debugInputSignal(direction);
-            boolean activeInput = mode == FaceMode.INPUT;
-            int textColor = activeInput ? TEXT_COLOR : MUTED_TEXT_COLOR;
-            graphics.drawString(font, directionIcon(direction), x + 6, rowY + 4, textColor, false);
-            graphics.drawString(font, faceModeIcon(mode), x + 23, rowY + 4, textColor, false);
-            renderSignalDebugBar(graphics, x + 42, rowY + 4, signal, activeInput);
-            graphics.drawString(font, Integer.toString(signal), x + SIGNAL_DEBUG_WIDTH - 20, rowY + 4, textColor, false);
+            int nodeX = inputPanel ? x + 18 : x + 4;
+            int labelX = inputPanel ? x + 4 : x + 14;
+            graphics.fill(nodeX, rowY + 3, nodeX + PIN_NODE_SIZE, rowY + 3 + PIN_NODE_SIZE, color);
+            graphics.renderOutline(nodeX, rowY + 3, PIN_NODE_SIZE, PIN_NODE_SIZE, active ? SELECTED_ELEMENT_COLOR : CANVAS_DOT_COLOR);
+            graphics.drawString(font, directionIcon(direction), labelX, rowY + 2, active ? TEXT_COLOR : MUTED_TEXT_COLOR, false);
+            if (inputPanel) {
+                int signal = debugInputSignal(direction);
+                renderSignalDebugBar(graphics, x + 28, rowY + 2, signal, mode == FaceMode.INPUT);
+                graphics.drawString(font, Integer.toString(signal), x + 47, rowY + 2, active ? TEXT_COLOR : MUTED_TEXT_COLOR, false);
+            } else {
+                graphics.drawString(font, faceModeIcon(mode), x + 32, rowY + 2, active ? TEXT_COLOR : MUTED_TEXT_COLOR, false);
+            }
             index++;
         }
     }
@@ -1107,64 +1033,14 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * @param activeInput 当前行是否为启用的输入面。
      */
     private void renderSignalDebugBar(GuiGraphics graphics, int x, int y, int signal, boolean activeInput) {
-        int width = 58;
-        int height = 6;
+        int width = 15;
+        int height = 5;
         graphics.fill(x, y + 1, x + width, y + 1 + height, SIGNAL_DEBUG_BAR_BACKGROUND_COLOR);
         int filledWidth = Math.round(width * Mth.clamp(signal, 0, 15) / 15.0F);
         if (activeInput && filledWidth > 0) {
             graphics.fill(x, y + 1, x + filledWidth, y + 1 + height, SIGNAL_DEBUG_BAR_COLOR);
         }
-        graphics.renderOutline(x, y + 1, width, height, activeInput ? faceModeColor(FaceMode.INPUT) : CANVAS_GRID_COLOR);
-    }
-
-    /**
-     * 鼠标悬停在输入信号调试区时显示详细说明。
-     *
-     * <p>这里显式提示当前为占位信号，避免玩家误以为草稿界面已经接入实时红石输入采样。</p>
-     *
-     * @param graphics GUI 绘制上下文。
-     * @param mouseX 鼠标 X 坐标。
-     * @param mouseY 鼠标 Y 坐标。
-     */
-    private void renderSignalDebugTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
-        Optional<SignalDebugHover> hover = signalDebugAt(mouseX, mouseY);
-        if (hover.isEmpty()) {
-            return;
-        }
-        Direction direction = hover.get().direction();
-        graphics.setTooltipForNextFrame(font, Component.translatable(
-                "screen.chipforge.chip.input_signal_debug_tooltip",
-                Component.translatable("chipforge.chip.face." + direction.getName()),
-                Component.translatable("chipforge.chip.face_mode." + draftFaceConfig.mode(direction).serializedName()),
-                debugInputSignal(direction)
-        ), mouseX, mouseY);
-    }
-
-    /**
-     * 将鼠标坐标转换为输入信号调试区中的行。
-     *
-     * @param mouseX 鼠标 X 坐标。
-     * @param mouseY 鼠标 Y 坐标。
-     * @return 鼠标位于调试区某个方向行内时返回对应方向。
-     */
-    private Optional<SignalDebugHover> signalDebugAt(int mouseX, int mouseY) {
-        int x = leftPos + SIGNAL_DEBUG_LEFT;
-        int y = topPos + SIGNAL_DEBUG_TOP;
-        int height = Direction.values().length * SIGNAL_DEBUG_ROW_HEIGHT
-                + (Direction.values().length - 1) * SIGNAL_DEBUG_ROW_GAP;
-        if (menu.status() != ChipStatus.DRAFT
-                || mouseX < x
-                || mouseX >= x + SIGNAL_DEBUG_WIDTH
-                || mouseY < y
-                || mouseY >= y + height) {
-            return Optional.empty();
-        }
-        int rowWithGap = mouseY - y;
-        int index = rowWithGap / (SIGNAL_DEBUG_ROW_HEIGHT + SIGNAL_DEBUG_ROW_GAP);
-        if (index >= Direction.values().length || rowWithGap % (SIGNAL_DEBUG_ROW_HEIGHT + SIGNAL_DEBUG_ROW_GAP) >= SIGNAL_DEBUG_ROW_HEIGHT) {
-            return Optional.empty();
-        }
-        return Optional.of(new SignalDebugHover(Direction.values()[index]));
+        graphics.renderOutline(x, y + 1, width, height, activeInput ? faceModeColor(FaceMode.INPUT) : CANVAS_DOT_COLOR);
     }
 
     /**
@@ -1365,7 +1241,8 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         int bottom = Math.min(topPos + CANVAS_TOP + CANVAS_SIZE, y + cellSize);
         graphics.fill(x + 1, y + 1, right, bottom, CANVAS_HOVER_COLOR);
         graphics.renderOutline(x, y, Math.max(1, right - x), Math.max(1, bottom - y), SELECTED_ELEMENT_COLOR);
-        graphics.setTooltipForNextFrame(font, Component.translatable("screen.chipforge.chip.canvas_cell", cell.x(), cell.y()), mouseX, mouseY);
+        Component selectedElementName = elementButtonText(selectedElementType);
+        graphics.setTooltipForNextFrame(font, Component.translatable("screen.chipforge.chip.canvas_cell", cell.x(), cell.y(), selectedElementName), mouseX, mouseY);
     }
 
     /**
@@ -1417,6 +1294,27 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     }
 
     /**
+     * 在指定画布坐标放置当前元件库选中的元件。
+     *
+     * <p>v0.1.0 暂时保持“一格一个元件”的编辑约束。新元件使用 UUID 作为图内 ID，避免玩家反复放置、
+     * 移动和保存后出现 ID 冲突；参数先写入空 Map，由 ElementDefinition 在计算或校验阶段应用默认参数。</p>
+     *
+     * @param targetCell 玩家短点释放时命中的画布逻辑坐标。
+     */
+    private void placeSelectedElementAt(CanvasCell targetCell) {
+        if (selectedElementType == null || isCellOccupiedByAnyElement(targetCell)) {
+            return;
+        }
+
+        String elementId = "element-" + UUID.randomUUID();
+        ArrayList<LogicElement> changedElements = new ArrayList<>(draftGraph.elements());
+        changedElements.add(new LogicElement(elementId, selectedElementType, targetCell.x(), targetCell.y(), Map.of()));
+        draftGraph = new LogicGraph(draftGraph.schemaVersion(), changedElements, draftGraph.wires());
+        selectedElementId = elementId;
+        refreshCureButton();
+    }
+
+    /**
      * 将正在拖拽的元件移动到目标画布格。
      *
      * <p>该方法会拒绝移动到其他元件已经占用的格子，保证 v0.1.0 的“一格一个元件”编辑约束。
@@ -1463,6 +1361,17 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
                 .anyMatch(element -> !element.id().equals(movingElementId)
                         && element.x() == targetCell.x()
                         && element.y() == targetCell.y());
+    }
+
+    /**
+     * 判断目标画布格是否已经有任意元件。
+     *
+     * @param targetCell 目标画布格。
+     * @return 该格已有元件时返回 true。
+     */
+    private boolean isCellOccupiedByAnyElement(CanvasCell targetCell) {
+        return draftGraph.elements().stream()
+                .anyMatch(element -> element.x() == targetCell.x() && element.y() == targetCell.y());
     }
 
     /**
@@ -1656,7 +1565,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     /**
      * 阈值滑块控件。
      *
-     * <p>滑块把 0-15 的整数阈值映射到 AbstractSliderButton 的 0.0-1.0 连续值。
+     * <p>滑块把 1-15 的整数阈值映射到 AbstractSliderButton 的 0.0-1.0 连续值。
      * 每次拖动只更新客户端草稿阈值，保存和固化时仍由服务端执行范围校验。</p>
      */
     private final class ThresholdSlider extends AbstractSliderButton {
@@ -1705,20 +1614,20 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * 将整数阈值转换为滑块标准值。
      *
      * @param threshold 当前阈值。
-     * @return 0.0-1.0 范围内的滑块值。
+     * @return 0.0-1.0 范围内的滑块值，其中 0.0 对应阈值 1。
      */
     private static double normalizeThreshold(int threshold) {
-        return Mth.clamp(threshold, 0, 15) / 15.0D;
+        return (Mth.clamp(threshold, 1, 15) - 1) / 14.0D;
     }
 
     /**
      * 将滑块标准值转换为整数阈值。
      *
      * @param value 0.0-1.0 范围内的滑块值。
-     * @return 0-15 范围内的整数阈值。
+     * @return 1-15 范围内的整数阈值。
      */
     private static int thresholdFromSliderValue(double value) {
-        return Mth.clamp((int) Math.round(value * 15.0D), 0, 15);
+        return Mth.clamp(1 + (int) Math.round(value * 14.0D), 1, 15);
     }
 
     /**
@@ -1743,13 +1652,4 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     private record PinHover(Direction direction, boolean inputPanel) {
     }
 
-    /**
-     * 输入信号调试区悬停信息。
-     *
-     * <p>该结构只保存被命中的物理面方向，不保存信号值，因为信号值可能在后续实时同步中随帧变化。</p>
-     *
-     * @param direction 被悬停的物理面方向。
-     */
-    private record SignalDebugHover(Direction direction) {
-    }
 }

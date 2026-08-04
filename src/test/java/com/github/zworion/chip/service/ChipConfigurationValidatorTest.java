@@ -70,6 +70,25 @@ class ChipConfigurationValidatorTest {
     }
 
     /**
+     * 芯片配置阈值从 1 开始，避免阈值 0 让所有红石信号都被判定为真。
+     */
+    @Test
+    void rejectsZeroThreshold() {
+        ChipSnapshot current = ChipSnapshot.newDraft(ChipTier.BASIC);
+
+        ChipConfigurationValidation validation = ChipConfigurationValidator.validate(
+                current,
+                "阈值测试芯片",
+                0,
+                INPUT_NORTH_OUTPUT_SOUTH,
+                chainedMapGraph(1)
+        );
+
+        assertFalse(validation.valid());
+        assertTrue(validation.errors().stream().anyMatch(error -> error.contains("阈值必须在 1-15 之间")));
+    }
+
+    /**
      * 执行指定等级和逻辑图的配置校验。
      *
      * @param tier 芯片等级。
