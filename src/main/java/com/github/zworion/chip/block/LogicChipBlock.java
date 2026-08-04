@@ -7,6 +7,7 @@ import com.github.zworion.chip.model.ChipTier;
 import com.github.zworion.chip.codec.ChipNbtCodec;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.Stats;
@@ -25,6 +26,7 @@ import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.redstone.Orientation;
 import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.phys.BlockHitResult;
 import org.jetbrains.annotations.Nullable;
@@ -263,6 +265,45 @@ public final class LogicChipBlock extends BaseEntityBlock {
     }
 
     /**
+     * 响应相邻方块红石状态变化。
+     *
+     * <p>已固化芯片会读取所有输入面、执行内部逻辑图并更新输出面。只有输出发生变化时才通知邻居，
+     * 避免相同输出值导致重复红石更新。</p>
+     *
+     * @param state 当前方块状态。
+     * @param level 当前世界。
+     * @param pos 芯片方块坐标。
+     * @param neighborBlock 触发变化的相邻方块。
+     * @param orientation NeoForge/Minecraft 红石方向上下文。
+     * @param movedByPiston 是否由活塞移动触发。
+     */
+    @Override
+    protected void neighborChanged(BlockState state, Level level, BlockPos pos, net.minecraft.world.level.block.Block neighborBlock, @Nullable Orientation orientation, boolean movedByPiston) {
+        if (level.isClientSide()) {
+            return;
+        }
+        if (level.getBlockEntity(pos) instanceof LogicChipBlockEntity chipBlockEntity && chipBlockEntity.recomputeOutput(level)) {
+            notifyOutputNeighbors(level, pos);
+        }
+    }
+
+    /**
+     * 通知芯片自身和六个相邻方块重新读取红石信号。
+     *
+     * <p>这里不区分具体哪个输出面变化，是为了让多输出芯片在一次重算后稳定刷新所有相邻红石组件。
+     * 该方法只在输出实际变化后调用。</p>
+     *
+     * @param level 当前世界。
+     * @param pos 芯片方块坐标。
+     */
+    private void notifyOutputNeighbors(Level level, BlockPos pos) {
+        level.updateNeighborsAt(pos, this);
+        for (Direction direction : Direction.values()) {
+            level.updateNeighborsAt(pos.relative(direction), this);
+        }
+    }
+
+    /**
      * 指定芯片方块使用普通方块模型渲染。
      *
      * @param state 当前方块状态。
@@ -276,27 +317,50 @@ public final class LogicChipBlock extends BaseEntityBlock {
     /**
      * 判断该方块是否提供模拟信号。
      *
-     * <p>红石输出行为会在 5.3 接入；当前注册阶段明确返回 false，避免玩家误以为芯片已能驱动红石。</p>
+     * <p>这里必须返回 true，Minecraft 才会在邻居查询红石信号时调用 getSignal。
+     * 草稿、熔毁、输入面和禁用面会在 getSignal 内返回 0。</p>
      *
      * @param state 当前方块状态。
-     * @return 当前阶段固定为 false。
+     * @return 固定返回 true，让已固化输出面可以供电。
      */
     @Override
     protected boolean isSignalSource(BlockState state) {
-        return false;
+        return true;
     }
 
     /**
-     * 当前阶段不提供红石输出强度。
+     * 提供弱红石输出强度。
+     *
+     * <p>Minecraft 红石查询方向是反向语义：当西侧邻居查询来自东侧芯片的信号时，传入 direction 为 EAST，
+     * 实际对应芯片的 WEST 物理面。因此这里使用 direction.getOpposite() 映射回玩家配置的芯片面。</p>
      *
      * @param state 当前方块状态。
      * @param level 方块读取视图。
      * @param pos 方块坐标。
      * @param direction 查询方向。
-     * @return 固定返回 0。
+     * @return 对应输出面的红石强度。
      */
     @Override
-    protected int getSignal(BlockState state, BlockGetter level, BlockPos pos, net.minecraft.core.Direction direction) {
+    protected int getSignal(BlockState state, BlockGetter level, BlockPos pos, Direction direction) {
+        if (level.getBlockEntity(pos) instanceof LogicChipBlockEntity chipBlockEntity) {
+            return chipBlockEntity.outputSignal(direction.getOpposite());
+        }
         return 0;
+    }
+
+    /**
+     * 提供强红石输出强度。
+     *
+     * <p>当前芯片输出对弱/强红石信号使用同一数值，后续如果需要模拟特定红石元件差异，可以在这里细分。</p>
+     *
+     * @param state 当前方块状态。
+     * @param level 方块读取视图。
+     * @param pos 方块坐标。
+     * @param direction 查询方向。
+     * @return 对应输出面的红石强度。
+     */
+    @Override
+    protected int getDirectSignal(BlockState state, BlockGetter level, BlockPos pos, Direction direction) {
+        return getSignal(state, level, pos, direction);
     }
 }
