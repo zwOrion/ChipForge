@@ -2,6 +2,7 @@ package com.github.zworion.network.payload;
 
 import com.github.zworion.chip.block.LogicChipBlockEntity;
 import com.github.zworion.chip.menu.ChipEditorMenu;
+import com.github.zworion.chip.model.BurnReason;
 import com.github.zworion.chip.model.ChipSnapshot;
 import com.github.zworion.chip.model.ChipStatus;
 import com.github.zworion.chip.model.ChipValidationResult;
@@ -9,11 +10,13 @@ import com.github.zworion.chip.model.FaceConfig;
 import com.github.zworion.chip.model.FaceMode;
 import com.github.zworion.chip.service.CureMaterialCost;
 import com.github.zworion.chip.service.CuringCosts;
+import com.github.zworion.chip.service.LifetimeBurnPolicy;
 import com.github.zworion.logic.DefaultLogicGraphEngine;
 import com.github.zworion.logic.LogicGraphEngine;
 import com.github.zworion.logic.model.LogicGraph;
 import com.github.zworion.logic.validation.ValidationResult;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.Direction;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -191,12 +194,36 @@ public record CureChipPayload(
 
         consumeCosts(serverPlayer, costs);
         ChipSnapshot sealed = validation.draft().sealed(validation.complexity());
-        chipBlockEntity.setSnapshot(sealed);
-        if (serverPlayer.level() instanceof ServerLevel serverLevel) {
+        ServerLevel serverLevel = serverPlayer.level();
+        ChipSnapshot result = applyLifetimeBurnIfNeeded(sealed, serverLevel);
+        chipBlockEntity.setSnapshot(result);
+        if (result.status() == ChipStatus.SEALED) {
             recomputeAndNotify(serverLevel, payload.blockPos, chipBlockEntity);
+        } else {
+            spawnLifetimeBurnSmoke(serverLevel, payload.blockPos);
         }
         serverPlayer.closeContainer();
-        serverPlayer.sendSystemMessage(Component.translatable("message.chipforge.chip.cured", validation.complexity(), sealed.cureCount()));
+        if (result.status() == ChipStatus.SEALED) {
+            serverPlayer.sendSystemMessage(Component.translatable("message.chipforge.chip.cured", validation.complexity(), sealed.cureCount()));
+        }
+    }
+
+    /**
+     * 根据本次固化后的次数执行寿命熔毁判定。
+     *
+     * <p>材料已经扣除，sealed 也已经把固化次数加一。若命中寿命概率，返回只保留 metadata 的熔毁快照；
+     * 若未命中，则返回原始已固化快照。</p>
+     *
+     * @param sealed 本次固化后的快照。
+     * @param level 服务端世界，用于取得随机数源。
+     * @return 已固化快照或寿命熔毁快照。
+     */
+    private static ChipSnapshot applyLifetimeBurnIfNeeded(ChipSnapshot sealed, ServerLevel level) {
+        double randomRoll = level.getRandom().nextDouble();
+        if (!LifetimeBurnPolicy.shouldBurn(sealed.tier(), sealed.cureCount(), randomRoll)) {
+            return sealed;
+        }
+        return sealed.burnt(BurnReason.LIFETIME);
     }
 
     /**
@@ -326,6 +353,28 @@ public record CureChipPayload(
         for (Direction direction : Direction.values()) {
             level.updateNeighborsAt(blockPos.relative(direction), state.getBlock());
         }
+    }
+
+    /**
+     * 生成寿命熔毁时的烟雾粒子。
+     *
+     * <p>需求要求寿命熔毁保持无提示，因此这里只给出世界内的视觉反馈，不发送聊天消息。</p>
+     *
+     * @param level 服务端世界。
+     * @param blockPos 熔毁芯片坐标。
+     */
+    private static void spawnLifetimeBurnSmoke(ServerLevel level, BlockPos blockPos) {
+        level.sendParticles(
+                ParticleTypes.SMOKE,
+                blockPos.getX() + 0.5D,
+                blockPos.getY() + 0.6D,
+                blockPos.getZ() + 0.5D,
+                12,
+                0.25D,
+                0.25D,
+                0.25D,
+                0.02D
+        );
     }
 
     /**

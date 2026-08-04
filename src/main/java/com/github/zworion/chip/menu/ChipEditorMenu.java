@@ -13,6 +13,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -302,11 +303,33 @@ public final class ChipEditorMenu extends AbstractContainerMenu {
         if (!(blockEntity instanceof LogicChipBlockEntity chipBlockEntity)) {
             return false;
         }
+        if (chipBlockEntity.snapshot().status() != ChipStatus.SEALED) {
+            return false;
+        }
         chipBlockEntity.setSnapshot(chipBlockEntity.snapshot().adjusted());
+        if (player.level() instanceof ServerLevel serverLevel) {
+            notifyOutputNeighbors(serverLevel);
+        }
         if (player instanceof ServerPlayer serverPlayer) {
             serverPlayer.closeContainer();
             serverPlayer.sendSystemMessage(Component.translatable("message.chipforge.chip.adjusted"));
         }
         return true;
+    }
+
+    /**
+     * 调整后通知芯片自身和六个相邻方块重新读取红石状态。
+     *
+     * <p>已固化芯片在调整为草稿时会立即停止输出。即使旧输出是否非零由 BlockEntity 内部运行态决定，
+     * 这里也统一通知邻居，保证外部红石网络不会继续缓存旧强度。</p>
+     *
+     * @param level 服务端世界。
+     */
+    private void notifyOutputNeighbors(ServerLevel level) {
+        net.minecraft.world.level.block.Block block = level.getBlockState(blockPos).getBlock();
+        level.updateNeighborsAt(blockPos, block);
+        for (Direction direction : Direction.values()) {
+            level.updateNeighborsAt(blockPos.relative(direction), block);
+        }
     }
 }
