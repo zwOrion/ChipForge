@@ -1,9 +1,12 @@
 package com.github.zworion.client.gui;
 
 import com.github.zworion.chip.menu.ChipEditorMenu;
+import com.github.zworion.chip.service.CureMaterialCost;
+import com.github.zworion.chip.service.CuringCosts;
 import com.github.zworion.chip.model.FaceConfig;
 import com.github.zworion.chip.model.FaceMode;
 import com.github.zworion.chip.model.ChipStatus;
+import com.github.zworion.network.payload.CureChipPayload;
 import com.github.zworion.network.payload.SaveDraftPayload;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.GuiGraphics;
@@ -13,6 +16,8 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 import java.util.EnumMap;
@@ -20,7 +25,7 @@ import java.util.EnumMap;
 /**
  * 芯片编辑器最小客户端界面。
  *
- * <p>该界面当前承担草稿保存链路所需的最小编辑能力：名称、阈值、六面模式和保存按钮。
+ * <p>该界面当前承担草稿保存和固化链路所需的最小编辑能力：名称、阈值、六面模式、保存按钮和固化按钮。
  * 真正的芯片画布、元件库、连线操作和固化材料展示会在后续 8.x GUI 阶段逐步补齐。</p>
  */
 public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMenu> {
@@ -62,6 +67,13 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     private static final int MUTED_TEXT_COLOR = 0xFFBDC1C6;
 
     /**
+     * 打开界面时传入的玩家背包。
+     *
+     * <p>客户端只用它估算材料是否足够并灰显固化按钮；服务端固化时仍会重新读取真实库存。</p>
+     */
+    private final Inventory playerInventory;
+
+    /**
      * 草稿状态下的名称输入框。
      *
      * <p>已固化查看界面不会创建该控件；保存草稿时读取其当前文本。</p>
@@ -90,6 +102,13 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     private final EnumMap<Direction, Button> faceButtons = new EnumMap<>(Direction.class);
 
     /**
+     * 草稿状态下的固化按钮。
+     *
+     * <p>按钮状态会根据客户端当前面配置和背包材料动态刷新；最终结果仍以服务端校验为准。</p>
+     */
+    private Button cureButton;
+
+    /**
      * 构造芯片编辑器 Screen。
      *
      * @param menu 菜单实例。
@@ -98,6 +117,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      */
     public ChipEditorScreen(ChipEditorMenu menu, Inventory playerInventory, Component title) {
         super(menu, playerInventory, title);
+        this.playerInventory = playerInventory;
         imageWidth = PANEL_WIDTH;
         imageHeight = PANEL_HEIGHT;
     }
@@ -109,6 +129,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     protected void init() {
         super.init();
         faceButtons.clear();
+        cureButton = null;
         if (menu.status() == ChipStatus.SEALED) {
             addRenderableWidget(Button.builder(
                             Component.translatable("button.chipforge.chip.adjust"),
@@ -157,8 +178,13 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         }
 
         addRenderableWidget(Button.builder(Component.translatable("button.chipforge.chip.save_draft"), button -> sendSaveDraft())
-                .bounds(leftPos + imageWidth - 80, topPos + imageHeight - 28, 64, 20)
+                .bounds(leftPos + imageWidth - 150, topPos + imageHeight - 28, 64, 20)
                 .build());
+        cureButton = Button.builder(Component.translatable("button.chipforge.chip.cure"), button -> sendCure())
+                .bounds(leftPos + imageWidth - 80, topPos + imageHeight - 28, 64, 20)
+                .build();
+        refreshCureButton();
+        addRenderableWidget(cureButton);
     }
 
     /**
@@ -186,6 +212,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         if (button != null) {
             button.setMessage(faceButtonText(direction));
         }
+        refreshCureButton();
     }
 
     /**
@@ -203,6 +230,69 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     }
 
     /**
+     * 向服务端发送固化请求。
+     */
+    private void sendCure() {
+        String chipName = nameEditBox == null ? menu.chipName() : nameEditBox.getValue();
+        ClientPacketDistributor.sendToServer(new CureChipPayload(
+                menu.containerId,
+                menu.blockPos(),
+                chipName,
+                draftThreshold,
+                draftFaceConfig
+        ));
+    }
+
+    /**
+     * 刷新固化按钮是否可点击。
+     *
+     * <p>客户端只做体验层面的预判：面配置必须至少有一个输入和一个输出，并且背包里有按当前复杂度估算的材料。
+     * 服务端仍会重新校验逻辑图、复杂度和真实库存。</p>
+     */
+    private void refreshCureButton() {
+        if (cureButton != null) {
+            cureButton.active = draftFaceConfig != null
+                    && draftFaceConfig.hasInput()
+                    && draftFaceConfig.hasOutput()
+                    && canAffordCure();
+        }
+    }
+
+    /**
+     * 判断客户端当前玩家是否看起来拥有足够固化材料。
+     *
+     * @return 创造模式或材料数量足够时返回 true。
+     */
+    private boolean canAffordCure() {
+        if (minecraft != null && minecraft.player != null && minecraft.player.hasInfiniteMaterials()) {
+            return true;
+        }
+        for (CureMaterialCost cost : CuringCosts.forTierAndComplexity(menu.tier(), menu.complexity())) {
+            if (countItem(cost.item()) < cost.count()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 统计客户端玩家背包中的指定物品数量。
+     *
+     * @param item 要统计的物品。
+     * @return 当前背包中该物品数量。
+     */
+    private int countItem(Item item) {
+        int count = 0;
+        for (int slot = 0; slot < playerInventory.getContainerSize(); slot++) {
+            ItemStack stack = playerInventory.getItem(slot);
+            if (stack.is(item)) {
+                count += stack.getCount();
+            }
+        }
+        return count;
+    }
+
+    /**
      * 渲染占位界面和鼠标提示。
      *
      * @param graphics GUI 绘制上下文。
@@ -212,6 +302,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      */
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        refreshCureButton();
         renderBackground(graphics, mouseX, mouseY, partialTick);
         super.render(graphics, mouseX, mouseY, partialTick);
         renderTooltip(graphics, mouseX, mouseY);
@@ -265,6 +356,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.threshold_label"), 12, 61, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.literal(Integer.toString(draftThreshold)), 96, 61, TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.tier", menu.tier().displayName()), 12, 78, MUTED_TEXT_COLOR, false);
+        graphics.drawString(font, Component.translatable("screen.chipforge.chip.complexity", menu.complexity(), menu.tier().complexityLimit()), 118, 78, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.faces"), 12, 88, MUTED_TEXT_COLOR, false);
         graphics.drawString(font, Component.translatable("screen.chipforge.chip.cure_count", menu.cureCount()), 12, imageHeight - 22, MUTED_TEXT_COLOR, false);
     }

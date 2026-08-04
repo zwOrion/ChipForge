@@ -11,6 +11,7 @@
   "screen.chipforge.chip.status": "状态：%s",
   "screen.chipforge.chip.threshold": "阈值：%s",
   "screen.chipforge.chip.cure_count": "固化次数：%s",
+  "screen.chipforge.chip.complexity": "复杂度：%s/%s",
   "screen.chipforge.chip.name_label": "名称",
   "screen.chipforge.chip.name_input": "芯片名称",
   "screen.chipforge.chip.threshold_label": "阈值",
@@ -30,10 +31,17 @@
   "chipforge.chip.status.burnt": "熔毁",
   "button.chipforge.chip.adjust": "调整",
   "button.chipforge.chip.save_draft": "保存草稿",
+  "button.chipforge.chip.cure": "固化",
   "message.chipforge.chip.adjusted": "芯片已回到草稿状态",
   "message.chipforge.chip.saved": "草稿已保存",
   "message.chipforge.chip.save_failed.invalid_menu": "草稿保存失败：当前界面已失效",
   "message.chipforge.chip.save_failed.invalid_target": "草稿保存失败：目标芯片不存在",
   "message.chipforge.chip.save_failed.not_draft": "草稿保存失败：只有草稿状态可以保存",
-  "message.chipforge.chip.save_failed.reason": "草稿保存失败：%s"
+  "message.chipforge.chip.save_failed.reason": "草稿保存失败：%s",
+  "message.chipforge.chip.cured": "芯片已固化：复杂度 %s，固化次数 %s",
+  "message.chipforge.chip.cure_failed.invalid_menu": "芯片固化失败：当前界面已失效",
+  "message.chipforge.chip.cure_failed.invalid_target": "芯片固化失败：目标芯片不存在",
+  "message.chipforge.chip.cure_failed.not_draft": "芯片固化失败：只有草稿状态可以固化",
+  "message.chipforge.chip.cure_failed.reason": "芯片固化失败：%s",
+  "message.chipforge.chip.cure_failed.missing_material": "芯片固化失败：缺少材料 %s x%s"
 }

@@ -6,6 +6,8 @@ import com.github.zworion.chip.model.ChipStatus;
 import com.github.zworion.chip.model.ChipTier;
 import com.github.zworion.chip.model.FaceConfig;
 import com.github.zworion.chip.model.FaceMode;
+import com.github.zworion.logic.DefaultLogicGraphEngine;
+import com.github.zworion.logic.LogicGraphEngine;
 import com.github.zworion.registry.ModMenus;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -25,6 +27,13 @@ import net.minecraft.world.level.block.entity.BlockEntity;
  * 阈值、固化次数和六面配置；完整逻辑图画布操作会在后续 8.x 阶段实现。</p>
  */
 public final class ChipEditorMenu extends AbstractContainerMenu {
+    /**
+     * 逻辑图复杂度计算服务。
+     *
+     * <p>菜单打开时只需要计算一次复杂度用于客户端展示和材料按钮灰显；服务端固化时仍会重新计算，不信任这里的同步值。</p>
+     */
+    private static final LogicGraphEngine LOGIC_ENGINE = new DefaultLogicGraphEngine();
+
     /**
      * 调整按钮 ID。
      *
@@ -65,6 +74,13 @@ public final class ChipEditorMenu extends AbstractContainerMenu {
     private final int cureCount;
 
     /**
+     * 打开菜单时同步到客户端的逻辑图复杂度。
+     *
+     * <p>该值只用于显示和客户端按钮状态。真正固化时会在服务端根据当前 BlockEntity 快照重新计算。</p>
+     */
+    private final int complexity;
+
+    /**
      * 打开菜单时同步到客户端的六面配置。
      *
      * <p>客户端会以它作为草稿编辑初始值；保存时服务端仍会重新校验，不信任客户端数据。</p>
@@ -81,7 +97,18 @@ public final class ChipEditorMenu extends AbstractContainerMenu {
      * @return 服务端菜单实例。
      */
     public static ChipEditorMenu server(int containerId, Inventory inventory, BlockPos blockPos, ChipSnapshot snapshot) {
-        return new ChipEditorMenu(containerId, inventory, blockPos, snapshot.status(), snapshot.tier(), snapshot.name(), snapshot.threshold(), snapshot.cureCount(), snapshot.faceConfig());
+        return new ChipEditorMenu(
+                containerId,
+                inventory,
+                blockPos,
+                snapshot.status(),
+                snapshot.tier(),
+                snapshot.name(),
+                snapshot.threshold(),
+                snapshot.cureCount(),
+                LOGIC_ENGINE.complexityOf(snapshot.graph()),
+                snapshot.faceConfig()
+        );
     }
 
     /**
@@ -102,6 +129,7 @@ public final class ChipEditorMenu extends AbstractContainerMenu {
                 buffer.readUtf(64),
                 buffer.readVarInt(),
                 buffer.readVarInt(),
+                buffer.readVarInt(),
                 readFaceConfig(buffer)
         );
     }
@@ -117,9 +145,10 @@ public final class ChipEditorMenu extends AbstractContainerMenu {
      * @param chipName 芯片名称。
      * @param threshold 全局阈值。
      * @param cureCount 固化次数。
+     * @param complexity 当前逻辑图复杂度。
      * @param faceConfig 六面配置。
      */
-    private ChipEditorMenu(int containerId, Inventory inventory, BlockPos blockPos, ChipStatus status, ChipTier tier, String chipName, int threshold, int cureCount, FaceConfig faceConfig) {
+    private ChipEditorMenu(int containerId, Inventory inventory, BlockPos blockPos, ChipStatus status, ChipTier tier, String chipName, int threshold, int cureCount, int complexity, FaceConfig faceConfig) {
         super(ModMenus.CHIP_EDITOR.get(), containerId);
         this.blockPos = blockPos;
         this.status = status;
@@ -127,6 +156,7 @@ public final class ChipEditorMenu extends AbstractContainerMenu {
         this.chipName = chipName;
         this.threshold = threshold;
         this.cureCount = cureCount;
+        this.complexity = complexity;
         this.faceConfig = faceConfig;
     }
 
@@ -182,6 +212,15 @@ public final class ChipEditorMenu extends AbstractContainerMenu {
      */
     public int cureCount() {
         return cureCount;
+    }
+
+    /**
+     * 获取打开菜单时的逻辑图复杂度。
+     *
+     * @return 当前复杂度。
+     */
+    public int complexity() {
+        return complexity;
     }
 
     /**

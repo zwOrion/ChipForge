@@ -5,6 +5,8 @@ import com.github.zworion.chip.model.ChipSnapshot;
 import com.github.zworion.chip.model.ChipStatus;
 import com.github.zworion.chip.model.ChipTier;
 import com.github.zworion.chip.codec.ChipNbtCodec;
+import com.github.zworion.logic.DefaultLogicGraphEngine;
+import com.github.zworion.logic.LogicGraphEngine;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -52,6 +54,13 @@ public final class LogicChipBlock extends BaseEntityBlock {
      * <p>保持与原版 Block.playerDestroy 默认实现一致，只替换掉落物生成逻辑，不改变挖掘消耗体验。</p>
      */
     private static final float DEFAULT_MINING_EXHAUSTION = 0.005F;
+
+    /**
+     * 逻辑图复杂度计算服务。
+     *
+     * <p>这里只在打开菜单时计算展示用复杂度；固化 payload 服务端处理阶段会再次计算并校验。</p>
+     */
+    private static final LogicGraphEngine LOGIC_ENGINE = new DefaultLogicGraphEngine();
 
     /**
      * 该方块代表的芯片等级。
@@ -185,6 +194,7 @@ public final class LogicChipBlock extends BaseEntityBlock {
                     buffer.writeUtf(snapshot.name(), 64);
                     buffer.writeVarInt(snapshot.threshold());
                     buffer.writeVarInt(snapshot.cureCount());
+                    buffer.writeVarInt(LOGIC_ENGINE.complexityOf(snapshot.graph()));
                     ChipEditorMenu.writeFaceConfig(buffer, snapshot.faceConfig());
                 }
         );

@@ -11,6 +11,7 @@
   "screen.chipforge.chip.status": "Status: %s",
   "screen.chipforge.chip.threshold": "Threshold: %s",
   "screen.chipforge.chip.cure_count": "Cures: %s",
+  "screen.chipforge.chip.complexity": "Complexity: %s/%s",
   "screen.chipforge.chip.name_label": "Name",
   "screen.chipforge.chip.name_input": "Chip name",
   "screen.chipforge.chip.threshold_label": "Threshold",
@@ -30,10 +31,17 @@
   "chipforge.chip.status.burnt": "Burnt",
   "button.chipforge.chip.adjust": "Adjust",
   "button.chipforge.chip.save_draft": "Save Draft",
+  "button.chipforge.chip.cure": "Cure",
   "message.chipforge.chip.adjusted": "Chip returned to draft mode",
   "message.chipforge.chip.saved": "Draft saved",
   "message.chipforge.chip.save_failed.invalid_menu": "Failed to save draft: current screen is no longer valid",
   "message.chipforge.chip.save_failed.invalid_target": "Failed to save draft: target chip does not exist",
   "message.chipforge.chip.save_failed.not_draft": "Failed to save draft: only draft chips can be saved",
-  "message.chipforge.chip.save_failed.reason": "Failed to save draft: %s"
+  "message.chipforge.chip.save_failed.reason": "Failed to save draft: %s",
+  "message.chipforge.chip.cured": "Chip cured: complexity %s, cure count %s",
+  "message.chipforge.chip.cure_failed.invalid_menu": "Failed to cure chip: current screen is no longer valid",
+  "message.chipforge.chip.cure_failed.invalid_target": "Failed to cure chip: target chip does not exist",
+  "message.chipforge.chip.cure_failed.not_draft": "Failed to cure chip: only draft chips can be cured",
+  "message.chipforge.chip.cure_failed.reason": "Failed to cure chip: %s",
+  "message.chipforge.chip.cure_failed.missing_material": "Failed to cure chip: missing %s x%s"
 }
