@@ -19,6 +19,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
@@ -102,6 +103,13 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * 元件库选中状态边框颜色。
      */
     private static final int SELECTED_ELEMENT_COLOR = 0xFFFFD54F;
+
+    /**
+     * 画布元件选中状态的外层边框颜色。
+     *
+     * <p>该颜色复用偏亮的黄色，和元件库选中态保持一致，便于玩家理解“当前选中对象”的统一语义。</p>
+     */
+    private static final int SELECTED_CANVAS_ELEMENT_COLOR = 0xFFFFD54F;
 
     /**
      * 输入引脚区左上角 X 坐标，使用面板相对坐标。
@@ -383,6 +391,14 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     private ElementType selectedElementType = ElementType.AND;
 
     /**
+     * 当前画布中被选中的元件 ID。
+     *
+     * <p>该状态只属于当前客户端 GUI 会话，用于高亮和后续拖拽/删除等操作的目标定位。
+     * 保存草稿和固化时不会单独同步该字段，因为选中态不是芯片逻辑图的一部分。</p>
+     */
+    private String selectedElementId;
+
+    /**
      * 六面配置按钮缓存。
      *
      * <p>切换任意面模式后会刷新对应按钮文案，避免重建整个界面。</p>
@@ -627,9 +643,31 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         renderFaceModeIndicators(graphics);
         renderElementPaletteSelection(graphics);
         renderCanvasHover(graphics, mouseX, mouseY);
+        renderCanvasElementSelection(graphics);
         renderPinTooltips(graphics, mouseX, mouseY);
         renderSignalDebugTooltip(graphics, mouseX, mouseY);
         renderTooltip(graphics, mouseX, mouseY);
+    }
+
+    /**
+     * 处理画布元件点击选中。
+     *
+     * <p>该方法只响应草稿状态下的鼠标左键。点击已有元件会记录其 ID 并刷新高亮；
+     * 点击画布空白格会清空当前选中态，为后续拖拽移动和删除操作提供明确的目标状态。</p>
+     *
+     * @param event 当前 Minecraft 客户端鼠标按键事件，包含鼠标坐标、按钮和修饰键。
+     * @param doubleClick true 表示当前点击被 Minecraft 判定为双击。
+     * @return 本界面是否处理了该点击。
+     */
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (event.button() == 0 && menu.status() == ChipStatus.DRAFT && canvasCellAt((int) event.x(), (int) event.y()).isPresent()) {
+            selectedElementId = elementAt((int) event.x(), (int) event.y())
+                    .map(LogicElement::id)
+                    .orElse(null);
+            return true;
+        }
+        return super.mouseClicked(event, doubleClick);
     }
 
     /**
@@ -1125,6 +1163,26 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     }
 
     /**
+     * 绘制当前选中元件的高亮边框。
+     *
+     * <p>选中描边在画布悬停层之后绘制，确保鼠标位于同一格时选中态不会被悬停色覆盖。
+     * 如果历史数据中的选中 ID 已不存在或坐标越界，则不绘制任何内容。</p>
+     *
+     * @param graphics GUI 绘制上下文。
+     */
+    private void renderCanvasElementSelection(GuiGraphics graphics) {
+        selectedElement().ifPresent(element -> {
+            if (!isCanvasCoordinate(element.x()) || !isCanvasCoordinate(element.y())) {
+                return;
+            }
+            int elementX = leftPos + CANVAS_LEFT + element.x() * CANVAS_CELL_SIZE + 1;
+            int elementY = topPos + CANVAS_TOP + element.y() * CANVAS_CELL_SIZE + 1;
+            int elementSize = CANVAS_CELL_SIZE - 2;
+            graphics.renderOutline(elementX, elementY, elementSize, elementSize, SELECTED_CANVAS_ELEMENT_COLOR);
+        });
+    }
+
+    /**
      * 绘制鼠标悬停格并显示坐标提示。
      *
      * @param graphics GUI 绘制上下文。
@@ -1158,6 +1216,45 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
             return Optional.empty();
         }
         return Optional.of(new CanvasCell((mouseX - canvasX) / CANVAS_CELL_SIZE, (mouseY - canvasY) / CANVAS_CELL_SIZE));
+    }
+
+    /**
+     * 根据鼠标坐标查找画布上的元件。
+     *
+     * <p>当前 v0.1.0 画布以单格承载一个元件，因此点击命中以网格坐标为准。
+     * 如果异常数据导致多个元件落在同一格，优先选择列表后面的元件，便于后续编辑操作处理最近绘制的对象。</p>
+     *
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     * @return 命中的逻辑元件；鼠标不在画布内或该格无元件时返回空。
+     */
+    private Optional<LogicElement> elementAt(int mouseX, int mouseY) {
+        Optional<CanvasCell> cell = canvasCellAt(mouseX, mouseY);
+        if (cell.isEmpty()) {
+            return Optional.empty();
+        }
+        CanvasCell canvasCell = cell.get();
+        for (int index = draftGraph.elements().size() - 1; index >= 0; index--) {
+            LogicElement element = draftGraph.elements().get(index);
+            if (element.x() == canvasCell.x() && element.y() == canvasCell.y()) {
+                return Optional.of(element);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * 查找当前选中的元件。
+     *
+     * @return 当前选中 ID 对应的元件；未选中或元件不存在时返回空。
+     */
+    private Optional<LogicElement> selectedElement() {
+        if (selectedElementId == null) {
+            return Optional.empty();
+        }
+        return draftGraph.elements().stream()
+                .filter(element -> element.id().equals(selectedElementId))
+                .findFirst();
     }
 
     /**
