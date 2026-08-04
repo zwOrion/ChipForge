@@ -19,6 +19,6 @@ public record PortRef(
      * @return ownerId 使用 pin: 前缀时返回 true。
      */
     public boolean isExternalPin() {
-        return ownerId != null && ownerId.startsWith("pin:");
+        return PortRefs.isExternalPinOwner(ownerId);
     }
 }
