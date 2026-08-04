@@ -2,6 +2,7 @@ package com.github.zworion.chip.block;
 
 import com.github.zworion.ChipForge;
 import com.github.zworion.chip.codec.ChipNbtCodec;
+import com.github.zworion.chip.model.BurnReason;
 import com.github.zworion.chip.model.ChipSnapshot;
 import com.github.zworion.chip.model.ChipStatus;
 import com.github.zworion.chip.model.ChipTier;
@@ -11,6 +12,7 @@ import com.github.zworion.logic.LogicGraphEngine;
 import com.github.zworion.logic.compile.CompiledGraph;
 import com.github.zworion.logic.eval.EvaluationResult;
 import com.github.zworion.registry.ModBlockEntities;
+import com.github.zworion.runtime.power.PulseWindow;
 import com.github.zworion.runtime.signal.SignalVector;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -44,6 +46,30 @@ public final class LogicChipBlockEntity extends BlockEntity {
      * 修改该字段后必须调用 setChanged，确保 Minecraft 世界保存能落盘。</p>
      */
     private ChipSnapshot snapshot;
+
+    /**
+     * 当前芯片独立的输入脉冲统计窗口。
+     *
+     * <p>该窗口只存在于内存中，不写入芯片 NBT。它统计的是外部输入信号变化次数，
+     * 不统计内部逻辑图里具体元件的触发数量。</p>
+     */
+    private final PulseWindow pulseWindow = new PulseWindow();
+
+    /**
+     * 上一次参与频率判断的输入信号快照。
+     *
+     * <p>只包含配置为 INPUT 的物理面信号；输出面和禁用面在读取阶段已归零。
+     * 它用于判断本次邻居更新是否真的产生了芯片输入脉冲。</p>
+     */
+    private SignalVector lastInput = SignalVector.zero();
+
+    /**
+     * 是否已经建立输入基线。
+     *
+     * <p>芯片首次固化、区块加载或从非固化状态切换回来时，第一次读取输入只建立基线，
+     * 不计为脉冲，避免把世界加载时已有的红石电平误判为信号变化。</p>
+     */
+    private boolean inputBaselineReady;
 
     /**
      * 当前六个物理面的输出信号。
@@ -80,6 +106,7 @@ public final class LogicChipBlockEntity extends BlockEntity {
      */
     public void setSnapshot(ChipSnapshot snapshot) {
         this.snapshot = snapshot;
+        resetRuntimePulseState();
         if (snapshot.status() != ChipStatus.SEALED) {
             currentOutput = SignalVector.zero();
         }
@@ -112,7 +139,16 @@ public final class LogicChipBlockEntity extends BlockEntity {
      * @return 输出信号发生变化时返回 true。
      */
     public boolean recomputeOutput(Level level) {
-        SignalVector nextOutput = computeOutput(level);
+        if (snapshot.status() != ChipStatus.SEALED) {
+            return clearOutputIfNeeded();
+        }
+
+        SignalVector input = readConfiguredInputs(level);
+        if (shouldBurnForOverclock(input, level.getGameTime())) {
+            return burn(BurnReason.OVERCLOCK);
+        }
+
+        SignalVector nextOutput = computeOutput(input);
         if (nextOutput.equals(currentOutput)) {
             return false;
         }
@@ -123,21 +159,87 @@ public final class LogicChipBlockEntity extends BlockEntity {
     /**
      * 执行一次芯片输出计算。
      *
-     * @param level 当前世界。
+     * @param input 已按六面配置读取并归一化的输入信号快照。
      * @return 新的六面输出信号；草稿、熔毁或非法图均输出全 0。
      */
-    private SignalVector computeOutput(Level level) {
-        if (snapshot.status() != ChipStatus.SEALED) {
-            return SignalVector.zero();
-        }
+    private SignalVector computeOutput(SignalVector input) {
         try {
             CompiledGraph compiledGraph = LOGIC_ENGINE.compile(snapshot.graph(), snapshot.faceConfig());
-            EvaluationResult result = LOGIC_ENGINE.evaluate(compiledGraph, readConfiguredInputs(level), snapshot.threshold());
+            EvaluationResult result = LOGIC_ENGINE.evaluate(compiledGraph, input, snapshot.threshold());
             return maskOutputsByFaceConfig(result.outputs());
         } catch (RuntimeException exception) {
             ChipForge.LOGGER.warn("逻辑芯片输出计算失败，已将输出降为 0。位置: {}", worldPosition, exception);
             return SignalVector.zero();
         }
+    }
+
+    /**
+     * 根据输入信号变化判断是否需要因超频熔毁。
+     *
+     * <p>需求定义“每次芯片输入端收到一次信号变化只计 1 次触发”。因此这里比较整份输入快照，
+     * 不关心同一次更新中有几个输入面变化，也不关心内部逻辑图触发了多少个元件。</p>
+     *
+     * @param input 当前配置输入面的信号快照。
+     * @param gameTime 当前服务端游戏时间 Tick。
+     * @return 当前 20 Tick 窗口平均脉冲数超过芯片等级上限时返回 true。
+     */
+    private boolean shouldBurnForOverclock(SignalVector input, long gameTime) {
+        if (!inputBaselineReady) {
+            lastInput = input;
+            inputBaselineReady = true;
+            return false;
+        }
+        if (input.equals(lastInput)) {
+            return false;
+        }
+
+        lastInput = input;
+        pulseWindow.recordPulse(gameTime);
+        return pulseWindow.exceedsLimit(snapshot.tier(), gameTime);
+    }
+
+    /**
+     * 将芯片转换为指定原因的熔毁状态。
+     *
+     * <p>熔毁会通过 ChipSnapshot 模型清空逻辑图、面配置等可恢复数据，只保留 tier、复杂度和原因 metadata。
+     * 同时清空当前输出并重置运行时频率窗口，保证熔毁芯片立即停止对外供电。</p>
+     *
+     * @param reason 熔毁原因。
+     * @return 始终返回 true，提示方块层通知邻居和客户端刷新输出状态。
+     */
+    private boolean burn(BurnReason reason) {
+        snapshot = snapshot.burnt(reason);
+        currentOutput = SignalVector.zero();
+        resetRuntimePulseState();
+        setChanged();
+        return true;
+    }
+
+    /**
+     * 在非固化状态下清空输出。
+     *
+     * <p>草稿和熔毁芯片不响应红石。若之前还有运行时输出，需要返回 true 让方块层通知邻居重新读取为 0。</p>
+     *
+     * @return 输出从非零变为零时返回 true。
+     */
+    private boolean clearOutputIfNeeded() {
+        if (currentOutput.equals(SignalVector.zero())) {
+            return false;
+        }
+        currentOutput = SignalVector.zero();
+        resetRuntimePulseState();
+        return true;
+    }
+
+    /**
+     * 重置不进入 NBT 的运行时频率统计状态。
+     *
+     * <p>状态转换、加载和熔毁都会调用该方法。下一次固化芯片重算输出时会重新建立输入基线。</p>
+     */
+    private void resetRuntimePulseState() {
+        pulseWindow.reset();
+        lastInput = SignalVector.zero();
+        inputBaselineReady = false;
     }
 
     /**
@@ -204,6 +306,8 @@ public final class LogicChipBlockEntity extends BlockEntity {
     protected void loadAdditional(ValueInput input) {
         super.loadAdditional(input);
         snapshot = ChipNbtCodec.readOrNewDraft(input, tierFor(getBlockState()));
+        currentOutput = SignalVector.zero();
+        resetRuntimePulseState();
     }
 
     /**

@@ -63,6 +63,20 @@ public final class PulseWindow {
     }
 
     /**
+     * 清空窗口内所有脉冲记录。
+     *
+     * <p>芯片从草稿、固化、熔毁或区块重新加载等生命周期边界重新开始统计时调用。
+     * 重置后下一次 recordPulse 或 averagePerTick 会以新的 gameTime 作为窗口起点，
+     * 避免旧运行状态影响新一轮超频判断。</p>
+     */
+    public void reset() {
+        for (int i = 0; i < buckets.length; i++) {
+            buckets[i] = 0;
+        }
+        lastTick = Long.MIN_VALUE;
+    }
+
+    /**
      * 将环形窗口推进到指定 Tick。
      *
      * <p>推进过程中会清空跨过的桶，避免旧 Tick 的脉冲在窗口外继续影响平均值。
