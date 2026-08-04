@@ -101,6 +101,10 @@ sourceSets.main.resources { srcDir 'src/generated/resources' }
 
 
 dependencies {
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
     // Example mod dependency with JEI
     // The JEI API is declared for compile time use, while the full JEI artifact is used at runtime
     // compileOnly "mezz.jei:jei-${mc_version}-common-api:${jei_version}"
@@ -121,6 +125,28 @@ dependencies {
     // For more info:
     // http://www.gradle.org/docs/current/userguide/artifact_dependencies_tutorial.html
     // http://www.gradle.org/docs/current/userguide/dependency_management.html
+}
+
+/**
+ * 使用 JUnit Platform 运行纯 Java 单元测试。
+ *
+ * <p>当前测试覆盖不依赖 Minecraft 客户端或服务端启动的领域逻辑，例如逻辑图算法、NBT codec 和元件计算规则。</p>
+ */
+tasks.named('test', Test) {
+    dependsOn tasks.named('createMinecraftArtifacts')
+    classpath += sourceSets.main.runtimeClasspath
+    useJUnitPlatform()
+}
+
+/**
+ * 测试源码会直接引用 Direction 等 Minecraft 类型。
+ *
+ * <p>NeoForge ModDev 默认为 main source set 准备 Minecraft classpath；这里显式让测试编译依赖生成后的 merged jar，
+ * 确保纯 Java 单元测试可以复用领域模型中的 Minecraft 基础值对象。</p>
+ */
+tasks.named('compileTestJava', JavaCompile) {
+    dependsOn tasks.named('createMinecraftArtifacts')
+    classpath += sourceSets.main.compileClasspath
 }
 
 // This block of code expands all declared replace properties in the specified resource targets.
