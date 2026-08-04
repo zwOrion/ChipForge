@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "key": {
+    "C": "minecraft:copper_ingot",
+    "Q": "minecraft:quartz",
+    "R": "minecraft:redstone",
+    "S": "minecraft:smooth_stone"
+  },
+  "pattern": [
+    "CRC",
+    "RQR",
+    "CSC"
+  ],
+  "result": {
+    "count": 1,
+    "id": "chipforge:basic_logic_chip"
+  }
+}
