@@ -28,6 +28,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Optional;
@@ -399,6 +400,14 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     private String selectedElementId;
 
     /**
+     * 当前正在拖拽的画布元件 ID。
+     *
+     * <p>该字段只在鼠标左键按下到释放之间有效。拖拽过程会修改 draftGraph 中对应元件的坐标，
+     * 但不会修改元件 ID、类型、参数或连线，因此已有连线可以继续指向同一个元件。</p>
+     */
+    private String draggingElementId;
+
+    /**
      * 六面配置按钮缓存。
      *
      * <p>切换任意面模式后会刷新对应按钮文案，避免重建整个界面。</p>
@@ -665,9 +674,47 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
             selectedElementId = elementAt((int) event.x(), (int) event.y())
                     .map(LogicElement::id)
                     .orElse(null);
+            draggingElementId = selectedElementId;
             return true;
         }
         return super.mouseClicked(event, doubleClick);
+    }
+
+    /**
+     * 处理画布元件拖拽移动。
+     *
+     * <p>拖拽移动以 8x8 画布格为单位，而不是像素级自由移动。这样可以保证逻辑图坐标保持离散稳定，
+     * 并与端口连线、保存 payload 和后续撤销重做快照使用同一套坐标语义。</p>
+     *
+     * @param event 当前 Minecraft 客户端鼠标按键事件，包含鼠标坐标和按钮。
+     * @param dragX 本次拖拽的横向位移，由 Minecraft 事件系统提供。
+     * @param dragY 本次拖拽的纵向位移，由 Minecraft 事件系统提供。
+     * @return 本界面是否处理了该拖拽。
+     */
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        if (event.button() == 0 && draggingElementId != null && menu.status() == ChipStatus.DRAFT) {
+            canvasCellAt((int) event.x(), (int) event.y()).ifPresent(this::moveDraggingElementTo);
+            return true;
+        }
+        return super.mouseDragged(event, dragX, dragY);
+    }
+
+    /**
+     * 处理鼠标释放并结束画布拖拽状态。
+     *
+     * <p>拖拽状态必须在释放左键时清理，避免后续鼠标移动继续误改草稿图。</p>
+     *
+     * @param event 当前 Minecraft 客户端鼠标按键事件。
+     * @return 本界面是否处理了该释放事件。
+     */
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (event.button() == 0 && draggingElementId != null) {
+            draggingElementId = null;
+            return true;
+        }
+        return super.mouseReleased(event);
     }
 
     /**
@@ -1241,6 +1288,55 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
             }
         }
         return Optional.empty();
+    }
+
+    /**
+     * 将正在拖拽的元件移动到目标画布格。
+     *
+     * <p>该方法会拒绝移动到其他元件已经占用的格子，保证 v0.1.0 的“一格一个元件”编辑约束。
+     * 元件移动只替换坐标字段，保留 ID、类型和参数；连线依赖 ID，因此无需同步修改 wires。</p>
+     *
+     * @param targetCell 鼠标当前所在的目标画布格。
+     */
+    private void moveDraggingElementTo(CanvasCell targetCell) {
+        if (draggingElementId == null || isCellOccupiedByOtherElement(targetCell, draggingElementId)) {
+            return;
+        }
+
+        ArrayList<LogicElement> movedElements = new ArrayList<>(draftGraph.elements().size());
+        boolean moved = false;
+        for (LogicElement element : draftGraph.elements()) {
+            if (element.id().equals(draggingElementId)) {
+                if (element.x() == targetCell.x() && element.y() == targetCell.y()) {
+                    return;
+                }
+                movedElements.add(new LogicElement(element.id(), element.type(), targetCell.x(), targetCell.y(), element.params()));
+                moved = true;
+            } else {
+                movedElements.add(element);
+            }
+        }
+
+        if (moved) {
+            draftGraph = new LogicGraph(draftGraph.schemaVersion(), movedElements, draftGraph.wires());
+            selectedElementId = draggingElementId;
+        } else {
+            draggingElementId = null;
+        }
+    }
+
+    /**
+     * 判断目标画布格是否已被其他元件占用。
+     *
+     * @param targetCell 目标画布格。
+     * @param movingElementId 当前正在移动的元件 ID。
+     * @return 目标格存在非当前移动元件时返回 true。
+     */
+    private boolean isCellOccupiedByOtherElement(CanvasCell targetCell, String movingElementId) {
+        return draftGraph.elements().stream()
+                .anyMatch(element -> !element.id().equals(movingElementId)
+                        && element.x() == targetCell.x()
+                        && element.y() == targetCell.y());
     }
 
     /**
