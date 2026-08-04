@@ -1,6 +1,7 @@
 package com.github.zworion;
 
 import com.github.zworion.config.Config;
+import com.github.zworion.network.ModNetworking;
 import com.github.zworion.registry.ModBlockEntities;
 import com.github.zworion.registry.ModBlocks;
 import com.github.zworion.registry.ModCreativeTabs;
@@ -49,6 +50,7 @@ public class ChipForge {
     public ChipForge(IEventBus modEventBus, ModContainer modContainer) {
         modEventBus.addListener(this::commonSetup);
         modEventBus.addListener(Config::onLoad);
+        modEventBus.addListener(ModNetworking::register);
 
         /*
          * 所有 DeferredRegister 都必须在模组事件总线上注册。

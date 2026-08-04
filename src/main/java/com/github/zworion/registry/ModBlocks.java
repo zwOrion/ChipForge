@@ -21,14 +21,21 @@ public final class ModBlocks {
      */
     public static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(MODID);
 
+    /*
+     * Minecraft 1.21.11 的 BlockBehaviour.Properties 在构造 Block 时必须已经绑定方块 ResourceKey。
+     * 因此芯片方块统一使用 NeoForge 的 registerBlock helper，由 DeferredRegister 根据注册名注入 id；
+     * 如果改回普通 register + 手动 new Block，会在服务端启动注册阶段触发 “Block id not set”。
+     */
+
     /**
      * 初级逻辑芯片方块。
      *
      * <p>初级芯片作为 v0.1.0 最低门槛载体，硬度略低，适合早期红石逻辑实验。</p>
      */
-    public static final DeferredBlock<LogicChipBlock> BASIC_LOGIC_CHIP = BLOCKS.register(
+    public static final DeferredBlock<LogicChipBlock> BASIC_LOGIC_CHIP = BLOCKS.registerBlock(
             "basic_logic_chip",
-            () -> new LogicChipBlock(ChipTier.BASIC, chipProperties(2.0F, 6.0F))
+            properties -> new LogicChipBlock(ChipTier.BASIC, properties),
+            () -> chipProperties(2.0F, 6.0F)
     );
 
     /**
@@ -36,9 +43,10 @@ public final class ModBlocks {
      *
      * <p>中级芯片拥有更高复杂度和频率承载能力，方块强度也略高于初级芯片。</p>
      */
-    public static final DeferredBlock<LogicChipBlock> ADVANCED_LOGIC_CHIP = BLOCKS.register(
+    public static final DeferredBlock<LogicChipBlock> ADVANCED_LOGIC_CHIP = BLOCKS.registerBlock(
             "advanced_logic_chip",
-            () -> new LogicChipBlock(ChipTier.ADVANCED, chipProperties(3.0F, 8.0F))
+            properties -> new LogicChipBlock(ChipTier.ADVANCED, properties),
+            () -> chipProperties(3.0F, 8.0F)
     );
 
     /**
@@ -46,9 +54,10 @@ public final class ModBlocks {
      *
      * <p>高级芯片是 v0.1.0 中最高等级的单芯片载体，使用更高硬度和爆炸抗性体现工艺等级。</p>
      */
-    public static final DeferredBlock<LogicChipBlock> ELITE_LOGIC_CHIP = BLOCKS.register(
+    public static final DeferredBlock<LogicChipBlock> ELITE_LOGIC_CHIP = BLOCKS.registerBlock(
             "elite_logic_chip",
-            () -> new LogicChipBlock(ChipTier.ELITE, chipProperties(4.0F, 10.0F))
+            properties -> new LogicChipBlock(ChipTier.ELITE, properties),
+            () -> chipProperties(4.0F, 10.0F)
     );
 
     /**

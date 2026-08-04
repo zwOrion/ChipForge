@@ -185,6 +185,7 @@ public final class LogicChipBlock extends BaseEntityBlock {
                     buffer.writeUtf(snapshot.name(), 64);
                     buffer.writeVarInt(snapshot.threshold());
                     buffer.writeVarInt(snapshot.cureCount());
+                    ChipEditorMenu.writeFaceConfig(buffer, snapshot.faceConfig());
                 }
         );
     }

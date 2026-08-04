@@ -19,14 +19,21 @@ public final class ModItems {
      */
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(MODID);
 
+    /*
+     * 1.21.11 的 Item.Properties 同样要求在 Item 构造阶段绑定物品 ResourceKey。
+     * 芯片方块物品统一使用 registerSimpleBlockItem，让 NeoForge 根据注册名注入 id，
+     * 避免普通 Supplier 构造 BlockItem 时出现物品 id 未设置或方块注册值尚未绑定的问题。
+     */
+
     /**
      * 初级逻辑芯片方块物品。
      *
      * <p>方块物品负责在背包中携带芯片方块；具体芯片 NBT 保留和复制行为会在 5.2 之后接入。</p>
      */
-    public static final DeferredItem<BlockItem> BASIC_LOGIC_CHIP = ITEMS.register(
+    public static final DeferredItem<BlockItem> BASIC_LOGIC_CHIP = ITEMS.registerSimpleBlockItem(
             "basic_logic_chip",
-            () -> new BlockItem(ModBlocks.BASIC_LOGIC_CHIP.get(), chipItemProperties())
+            ModBlocks.BASIC_LOGIC_CHIP,
+            ModItems::chipItemProperties
     );
 
     /**
@@ -34,9 +41,10 @@ public final class ModItems {
      *
      * <p>当前阶段与普通方块物品一致，后续会承载已编辑芯片的组件或 NBT 数据。</p>
      */
-    public static final DeferredItem<BlockItem> ADVANCED_LOGIC_CHIP = ITEMS.register(
+    public static final DeferredItem<BlockItem> ADVANCED_LOGIC_CHIP = ITEMS.registerSimpleBlockItem(
             "advanced_logic_chip",
-            () -> new BlockItem(ModBlocks.ADVANCED_LOGIC_CHIP.get(), chipItemProperties())
+            ModBlocks.ADVANCED_LOGIC_CHIP,
+            ModItems::chipItemProperties
     );
 
     /**
@@ -44,9 +52,10 @@ public final class ModItems {
      *
      * <p>高级芯片作为最高等级载体仍保持可堆叠，避免早期测试和创造模式使用成本过高。</p>
      */
-    public static final DeferredItem<BlockItem> ELITE_LOGIC_CHIP = ITEMS.register(
+    public static final DeferredItem<BlockItem> ELITE_LOGIC_CHIP = ITEMS.registerSimpleBlockItem(
             "elite_logic_chip",
-            () -> new BlockItem(ModBlocks.ELITE_LOGIC_CHIP.get(), chipItemProperties())
+            ModBlocks.ELITE_LOGIC_CHIP,
+            ModItems::chipItemProperties
     );
 
     /**

@@ -4,8 +4,11 @@ import com.github.zworion.chip.block.LogicChipBlockEntity;
 import com.github.zworion.chip.model.ChipSnapshot;
 import com.github.zworion.chip.model.ChipStatus;
 import com.github.zworion.chip.model.ChipTier;
+import com.github.zworion.chip.model.FaceConfig;
+import com.github.zworion.chip.model.FaceMode;
 import com.github.zworion.registry.ModMenus;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -19,7 +22,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
  * 芯片编辑器最小菜单。
  *
  * <p>该菜单是 5.2 状态交互和 8.1 GUI 网络入口的基础骨架。当前只同步芯片位置、等级、状态、名称、
- * 阈值和固化次数；完整逻辑图编辑、面配置同步和画布操作会在后续 8.x 阶段实现。</p>
+ * 阈值、固化次数和六面配置；完整逻辑图画布操作会在后续 8.x 阶段实现。</p>
  */
 public final class ChipEditorMenu extends AbstractContainerMenu {
     /**
@@ -62,6 +65,13 @@ public final class ChipEditorMenu extends AbstractContainerMenu {
     private final int cureCount;
 
     /**
+     * 打开菜单时同步到客户端的六面配置。
+     *
+     * <p>客户端会以它作为草稿编辑初始值；保存时服务端仍会重新校验，不信任客户端数据。</p>
+     */
+    private final FaceConfig faceConfig;
+
+    /**
      * 服务器侧创建菜单。
      *
      * @param containerId 容器同步 ID。
@@ -71,7 +81,7 @@ public final class ChipEditorMenu extends AbstractContainerMenu {
      * @return 服务端菜单实例。
      */
     public static ChipEditorMenu server(int containerId, Inventory inventory, BlockPos blockPos, ChipSnapshot snapshot) {
-        return new ChipEditorMenu(containerId, inventory, blockPos, snapshot.status(), snapshot.tier(), snapshot.name(), snapshot.threshold(), snapshot.cureCount());
+        return new ChipEditorMenu(containerId, inventory, blockPos, snapshot.status(), snapshot.tier(), snapshot.name(), snapshot.threshold(), snapshot.cureCount(), snapshot.faceConfig());
     }
 
     /**
@@ -91,7 +101,8 @@ public final class ChipEditorMenu extends AbstractContainerMenu {
                 buffer.readEnum(ChipTier.class),
                 buffer.readUtf(64),
                 buffer.readVarInt(),
-                buffer.readVarInt()
+                buffer.readVarInt(),
+                readFaceConfig(buffer)
         );
     }
 
@@ -106,8 +117,9 @@ public final class ChipEditorMenu extends AbstractContainerMenu {
      * @param chipName 芯片名称。
      * @param threshold 全局阈值。
      * @param cureCount 固化次数。
+     * @param faceConfig 六面配置。
      */
-    private ChipEditorMenu(int containerId, Inventory inventory, BlockPos blockPos, ChipStatus status, ChipTier tier, String chipName, int threshold, int cureCount) {
+    private ChipEditorMenu(int containerId, Inventory inventory, BlockPos blockPos, ChipStatus status, ChipTier tier, String chipName, int threshold, int cureCount, FaceConfig faceConfig) {
         super(ModMenus.CHIP_EDITOR.get(), containerId);
         this.blockPos = blockPos;
         this.status = status;
@@ -115,6 +127,7 @@ public final class ChipEditorMenu extends AbstractContainerMenu {
         this.chipName = chipName;
         this.threshold = threshold;
         this.cureCount = cureCount;
+        this.faceConfig = faceConfig;
     }
 
     /**
@@ -169,6 +182,41 @@ public final class ChipEditorMenu extends AbstractContainerMenu {
      */
     public int cureCount() {
         return cureCount;
+    }
+
+    /**
+     * 获取打开菜单时的六面配置。
+     *
+     * @return 六面配置。
+     */
+    public FaceConfig faceConfig() {
+        return faceConfig;
+    }
+
+    /**
+     * 将六面配置写入打开菜单的初始化缓冲区。
+     *
+     * @param buffer 目标网络缓冲区。
+     * @param faceConfig 要同步的六面配置。
+     */
+    public static void writeFaceConfig(RegistryFriendlyByteBuf buffer, FaceConfig faceConfig) {
+        for (Direction direction : Direction.values()) {
+            buffer.writeEnum(faceConfig.mode(direction));
+        }
+    }
+
+    /**
+     * 从打开菜单的初始化缓冲区读取六面配置。
+     *
+     * @param buffer 来源网络缓冲区。
+     * @return 归一化后的六面配置。
+     */
+    private static FaceConfig readFaceConfig(RegistryFriendlyByteBuf buffer) {
+        java.util.EnumMap<Direction, FaceMode> modes = new java.util.EnumMap<>(Direction.class);
+        for (Direction direction : Direction.values()) {
+            modes.put(direction, buffer.readEnum(FaceMode.class));
+        }
+        return new FaceConfig(modes);
     }
 
     /**
