@@ -12,6 +12,8 @@ import com.github.zworion.chip.service.ChipConfigurationValidator;
 import com.github.zworion.chip.service.CureMaterialCost;
 import com.github.zworion.chip.service.CuringCosts;
 import com.github.zworion.chip.service.LifetimeBurnPolicy;
+import com.github.zworion.logic.model.LogicGraph;
+import com.github.zworion.network.codec.LogicGraphStreamCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.Direction;
@@ -39,21 +41,24 @@ import static com.github.zworion.ChipForge.MODID;
 /**
  * 客户端请求固化当前草稿芯片的 C2S payload。
  *
- * <p>该 payload 会随固化请求携带当前草稿界面的名称、阈值和六面配置。服务端在固化前先用这些值生成临时草稿快照，
- * 再执行完整校验、材料扣除和状态转换，避免玩家必须先保存草稿再点击固化。</p>
+ * <p>该 payload 会随固化请求携带当前草稿界面的名称、阈值、六面配置和逻辑图。
+ * 服务端在固化前先用这些值生成临时草稿快照，再执行完整校验、材料扣除和状态转换，
+ * 避免玩家必须先保存草稿再点击固化。</p>
  *
  * @param containerId 客户端当前打开菜单的容器 ID，用于防止旧界面或伪造界面提交。
  * @param blockPos 芯片方块坐标，用于服务端重新定位目标 BlockEntity。
  * @param name 玩家输入的芯片名称。
  * @param threshold 全局真假判断阈值，合法范围为 0-15。
  * @param faceConfig 六个物理面的输入、输出、禁用配置。
+ * @param graph 客户端当前草稿逻辑图。
  */
 public record CureChipPayload(
         int containerId,
         BlockPos blockPos,
         String name,
         int threshold,
-        FaceConfig faceConfig
+        FaceConfig faceConfig,
+        LogicGraph graph
 ) implements CustomPacketPayload {
     /**
      * payload 类型标识。
@@ -86,6 +91,7 @@ public record CureChipPayload(
         buffer.writeUtf(name, MAX_NAME_LENGTH);
         buffer.writeVarInt(threshold);
         writeFaceConfig(buffer, faceConfig);
+        LogicGraphStreamCodec.write(buffer, graph);
     }
 
     /**
@@ -100,7 +106,8 @@ public record CureChipPayload(
                 buffer.readBlockPos(),
                 buffer.readUtf(MAX_NAME_LENGTH),
                 buffer.readVarInt(),
-                readFaceConfig(buffer)
+                readFaceConfig(buffer),
+                LogicGraphStreamCodec.read(buffer)
         );
     }
 
@@ -170,7 +177,7 @@ public record CureChipPayload(
             return;
         }
 
-        ChipConfigurationValidation validation = ChipConfigurationValidator.validate(current, payload.name, payload.threshold, payload.faceConfig, current.graph());
+        ChipConfigurationValidation validation = ChipConfigurationValidator.validate(current, payload.name, payload.threshold, payload.faceConfig, payload.graph);
         if (!validation.valid()) {
             fail(serverPlayer, "message.chipforge.chip.cure_failed.reason", validation.errors().getFirst());
             return;

@@ -6,6 +6,7 @@ import com.github.zworion.chip.service.CuringCosts;
 import com.github.zworion.chip.model.FaceConfig;
 import com.github.zworion.chip.model.FaceMode;
 import com.github.zworion.chip.model.ChipStatus;
+import com.github.zworion.logic.model.LogicGraph;
 import com.github.zworion.network.payload.CureChipPayload;
 import com.github.zworion.network.payload.SaveDraftPayload;
 import net.minecraft.client.gui.components.EditBox;
@@ -95,6 +96,14 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     private FaceConfig draftFaceConfig;
 
     /**
+     * 草稿状态下当前编辑的逻辑图。
+     *
+     * <p>当前最小 GUI 还没有画布操作，因此该字段初始化为菜单同步的图并原样提交。
+     * 后续实现元件拖拽和连线后，所有画布编辑都应修改该字段，再由保存/固化 payload 发回服务端。</p>
+     */
+    private LogicGraph draftGraph;
+
+    /**
      * 六面配置按钮缓存。
      *
      * <p>切换任意面模式后会刷新对应按钮文案，避免重建整个界面。</p>
@@ -152,6 +161,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     private void initDraftControls() {
         draftThreshold = menu.threshold();
         draftFaceConfig = menu.faceConfig();
+        draftGraph = menu.graph();
 
         nameEditBox = new EditBox(font, leftPos + 56, topPos + 30, 180, 18, Component.translatable("screen.chipforge.chip.name_input"));
         nameEditBox.setMaxLength(MAX_NAME_LENGTH);
@@ -225,7 +235,8 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
                 menu.blockPos(),
                 chipName,
                 draftThreshold,
-                draftFaceConfig
+                draftFaceConfig,
+                draftGraph
         ));
     }
 
@@ -239,7 +250,8 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
                 menu.blockPos(),
                 chipName,
                 draftThreshold,
-                draftFaceConfig
+                draftFaceConfig,
+                draftGraph
         ));
     }
 

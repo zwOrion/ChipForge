@@ -8,6 +8,8 @@ import com.github.zworion.chip.model.ChipSnapshot;
 import com.github.zworion.chip.model.ChipStatus;
 import com.github.zworion.chip.model.FaceConfig;
 import com.github.zworion.chip.model.FaceMode;
+import com.github.zworion.logic.model.LogicGraph;
+import com.github.zworion.network.codec.LogicGraphStreamCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -27,21 +29,23 @@ import static com.github.zworion.ChipForge.MODID;
 /**
  * 客户端提交草稿配置的 C2S payload。
  *
- * <p>当前 v0.1.0 的最小编辑界面只提交名称、阈值和六面配置；逻辑图暂时沿用服务端当前快照。
- * 等 8.x 画布编辑完成后，可以在不改变服务端校验入口的前提下扩展逻辑图字段。</p>
+ * <p>该 payload 同时携带名称、阈值、六面配置和客户端草稿逻辑图。
+ * 服务端会重新定位 BlockEntity 并完整校验图结构，不信任客户端直接提交的数据。</p>
  *
  * @param containerId 客户端当前打开菜单的容器 ID，用于防止旧界面或伪造界面提交。
  * @param blockPos 芯片方块坐标，用于服务端重新定位目标 BlockEntity。
  * @param name 玩家输入的芯片名称。
  * @param threshold 全局真假判断阈值，合法范围为 0-15。
  * @param faceConfig 六个物理面的输入、输出、禁用配置。
+ * @param graph 客户端当前草稿逻辑图。
  */
 public record SaveDraftPayload(
         int containerId,
         BlockPos blockPos,
         String name,
         int threshold,
-        FaceConfig faceConfig
+        FaceConfig faceConfig,
+        LogicGraph graph
 ) implements CustomPacketPayload {
     /**
      * payload 类型标识。
@@ -79,6 +83,7 @@ public record SaveDraftPayload(
         buffer.writeUtf(name, MAX_NAME_LENGTH);
         buffer.writeVarInt(threshold);
         writeFaceConfig(buffer, faceConfig);
+        LogicGraphStreamCodec.write(buffer, graph);
     }
 
     /**
@@ -93,7 +98,8 @@ public record SaveDraftPayload(
                 buffer.readBlockPos(),
                 buffer.readUtf(MAX_NAME_LENGTH),
                 buffer.readVarInt(),
-                readFaceConfig(buffer)
+                readFaceConfig(buffer),
+                LogicGraphStreamCodec.read(buffer)
         );
     }
 
@@ -165,7 +171,7 @@ public record SaveDraftPayload(
             return;
         }
 
-        ChipConfigurationValidation validation = ChipConfigurationValidator.validate(current, payload.name, payload.threshold, payload.faceConfig, current.graph());
+        ChipConfigurationValidation validation = ChipConfigurationValidator.validate(current, payload.name, payload.threshold, payload.faceConfig, payload.graph);
         if (!validation.valid()) {
             fail(serverPlayer, "message.chipforge.chip.save_failed.reason", validation.errors().getFirst());
             return;

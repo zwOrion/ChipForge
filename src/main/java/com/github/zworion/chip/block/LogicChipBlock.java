@@ -7,6 +7,7 @@ import com.github.zworion.chip.model.ChipTier;
 import com.github.zworion.chip.codec.ChipNbtCodec;
 import com.github.zworion.logic.DefaultLogicGraphEngine;
 import com.github.zworion.logic.LogicGraphEngine;
+import com.github.zworion.network.codec.LogicGraphStreamCodec;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -195,6 +196,7 @@ public final class LogicChipBlock extends BaseEntityBlock {
                     buffer.writeVarInt(snapshot.threshold());
                     buffer.writeVarInt(snapshot.cureCount());
                     buffer.writeVarInt(LOGIC_ENGINE.complexityOf(snapshot.graph()));
+                    LogicGraphStreamCodec.write(buffer, snapshot.graph());
                     ChipEditorMenu.writeFaceConfig(buffer, snapshot.faceConfig());
                 }
         );

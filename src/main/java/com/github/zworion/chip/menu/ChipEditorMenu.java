@@ -8,6 +8,8 @@ import com.github.zworion.chip.model.FaceConfig;
 import com.github.zworion.chip.model.FaceMode;
 import com.github.zworion.logic.DefaultLogicGraphEngine;
 import com.github.zworion.logic.LogicGraphEngine;
+import com.github.zworion.logic.model.LogicGraph;
+import com.github.zworion.network.codec.LogicGraphStreamCodec;
 import com.github.zworion.registry.ModMenus;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -24,8 +26,8 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 /**
  * 芯片编辑器最小菜单。
  *
- * <p>该菜单是 5.2 状态交互和 8.1 GUI 网络入口的基础骨架。当前只同步芯片位置、等级、状态、名称、
- * 阈值、固化次数和六面配置；完整逻辑图画布操作会在后续 8.x 阶段实现。</p>
+ * <p>该菜单是 5.2 状态交互和 8.1 GUI 网络入口的基础骨架。当前同步芯片位置、等级、状态、名称、
+ * 阈值、固化次数、复杂度、六面配置和逻辑图。后续画布会在客户端维护草稿图并通过 payload 回传服务端。</p>
  */
 public final class ChipEditorMenu extends AbstractContainerMenu {
     /**
@@ -82,6 +84,14 @@ public final class ChipEditorMenu extends AbstractContainerMenu {
     private final int complexity;
 
     /**
+     * 打开菜单时同步到客户端的逻辑图。
+     *
+     * <p>当前最小 GUI 还不能编辑图，但保存草稿和固化 payload 已经携带该对象，
+     * 后续画布操作完成后可以直接替换客户端草稿图，而不用再改服务端网络入口。</p>
+     */
+    private final LogicGraph graph;
+
+    /**
      * 打开菜单时同步到客户端的六面配置。
      *
      * <p>客户端会以它作为草稿编辑初始值；保存时服务端仍会重新校验，不信任客户端数据。</p>
@@ -108,6 +118,7 @@ public final class ChipEditorMenu extends AbstractContainerMenu {
                 snapshot.threshold(),
                 snapshot.cureCount(),
                 LOGIC_ENGINE.complexityOf(snapshot.graph()),
+                snapshot.graph(),
                 snapshot.faceConfig()
         );
     }
@@ -131,6 +142,7 @@ public final class ChipEditorMenu extends AbstractContainerMenu {
                 buffer.readVarInt(),
                 buffer.readVarInt(),
                 buffer.readVarInt(),
+                LogicGraphStreamCodec.read(buffer),
                 readFaceConfig(buffer)
         );
     }
@@ -147,9 +159,10 @@ public final class ChipEditorMenu extends AbstractContainerMenu {
      * @param threshold 全局阈值。
      * @param cureCount 固化次数。
      * @param complexity 当前逻辑图复杂度。
+     * @param graph 当前逻辑图。
      * @param faceConfig 六面配置。
      */
-    private ChipEditorMenu(int containerId, Inventory inventory, BlockPos blockPos, ChipStatus status, ChipTier tier, String chipName, int threshold, int cureCount, int complexity, FaceConfig faceConfig) {
+    private ChipEditorMenu(int containerId, Inventory inventory, BlockPos blockPos, ChipStatus status, ChipTier tier, String chipName, int threshold, int cureCount, int complexity, LogicGraph graph, FaceConfig faceConfig) {
         super(ModMenus.CHIP_EDITOR.get(), containerId);
         this.blockPos = blockPos;
         this.status = status;
@@ -158,6 +171,7 @@ public final class ChipEditorMenu extends AbstractContainerMenu {
         this.threshold = threshold;
         this.cureCount = cureCount;
         this.complexity = complexity;
+        this.graph = graph;
         this.faceConfig = faceConfig;
     }
 
@@ -222,6 +236,15 @@ public final class ChipEditorMenu extends AbstractContainerMenu {
      */
     public int complexity() {
         return complexity;
+    }
+
+    /**
+     * 获取打开菜单时的逻辑图。
+     *
+     * @return 当前逻辑图。
+     */
+    public LogicGraph graph() {
+        return graph;
     }
 
     /**
