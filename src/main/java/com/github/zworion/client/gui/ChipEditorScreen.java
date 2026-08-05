@@ -8,30 +8,49 @@ import com.github.zworion.chip.model.FaceMode;
 import com.github.zworion.chip.model.ChipStatus;
 import com.github.zworion.logic.DefaultLogicGraphEngine;
 import com.github.zworion.logic.LogicGraphEngine;
+import com.github.zworion.logic.compile.CompiledGraph;
+import com.github.zworion.logic.element.ElementDefinition;
+import com.github.zworion.logic.element.ElementDefinitions;
+import com.github.zworion.logic.element.PortSpec;
+import com.github.zworion.logic.element.impl.MapElementDefinition;
+import com.github.zworion.logic.eval.EvaluationResult;
 import com.github.zworion.logic.model.ElementType;
 import com.github.zworion.logic.model.LogicElement;
 import com.github.zworion.logic.model.LogicGraph;
+import com.github.zworion.logic.model.PortDirection;
+import com.github.zworion.logic.model.PortRef;
+import com.github.zworion.logic.model.PortRefs;
+import com.github.zworion.logic.model.Wire;
 import com.github.zworion.network.payload.CureChipPayload;
 import com.github.zworion.network.payload.SaveDraftPayload;
+import com.github.zworion.runtime.signal.SignalVector;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.ARGB;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -81,6 +100,35 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     private static final int TOP_CONTROL_WIDTH = 176;
 
     /**
+     * 编辑器辅助标签的缩放比例。
+     *
+     * <p>Minecraft 默认 GUI 字体在高 GUI 缩放下会显得偏大。编辑器内部标签只承担定位说明职责，
+     * 因此统一缩小到 75%，为画布、引脚列和底栏按钮保留更多可读空间。</p>
+     */
+    private static final float LABEL_TEXT_SCALE = 0.75F;
+
+    /**
+     * 底栏状态文字的缩放比例。
+     *
+     * <p>底栏需要同时放下固化次数、复杂度、进度条和两个按钮，使用比普通标签稍大的比例保证数字仍然清晰。</p>
+     */
+    private static final float FOOTER_TEXT_SCALE = 0.78F;
+
+    /**
+     * 紧凑按钮文字缩放比例。
+     *
+     * <p>原版按钮贴图保持不变，只缩小按钮文字，避免“保存草稿”“固化”在小按钮内显得拥挤。</p>
+     */
+    private static final float BUTTON_TEXT_SCALE = 0.72F;
+
+    /**
+     * 阈值滑块文字缩放比例。
+     *
+     * <p>滑块高度只有 12 像素，默认 9 像素字体会压满控件；缩小后滑块手柄和文字不再互相抢空间。</p>
+     */
+    private static final float SLIDER_TEXT_SCALE = 0.72F;
+
+    /**
      * 左侧元件库起始 X 坐标，使用面板相对坐标。
      */
     private static final int PALETTE_LEFT = 12;
@@ -118,6 +166,90 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * <p>该颜色复用偏亮的黄色，和元件库选中态保持一致，便于玩家理解“当前选中对象”的统一语义。</p>
      */
     private static final int SELECTED_CANVAS_ELEMENT_COLOR = 0xFFFFD54F;
+
+    /**
+     * 多选元件的辅助高亮颜色。
+     *
+     * <p>多选框和单选元件都使用黄色语义；多选边框略偏青，便于区分“主选中元件”和“跟随批量移动的元件”。</p>
+     */
+    private static final int MULTI_SELECTED_ELEMENT_COLOR = 0xFF80DEEA;
+
+    /**
+     * 画布连线默认颜色。
+     *
+     * <p>连线需要同时跨过暗色画布和半透明面板，因此使用中亮度蓝灰色，避免抢过元件本身的视觉权重。</p>
+     */
+    private static final int WIRE_COLOR = 0xFF7E8A97;
+
+    /**
+     * 画布连线悬停或选中颜色。
+     */
+    private static final int WIRE_HIGHLIGHT_COLOR = 0xFFFFD54F;
+
+    /**
+     * 正在拖拽创建的临时连线颜色。
+     */
+    private static final int WIRE_PREVIEW_COLOR = 0xAAFFD54F;
+
+    /**
+     * 元件输入端口节点颜色。
+     */
+    private static final int ELEMENT_INPUT_PORT_COLOR = 0xFF66BB6A;
+
+    /**
+     * 元件输出端口节点颜色。
+     */
+    private static final int ELEMENT_OUTPUT_PORT_COLOR = 0xFFEF5350;
+
+    /**
+     * 端口鼠标命中半径。
+     */
+    private static final int PORT_HIT_RADIUS = 4;
+
+    /**
+     * 端口侧边命中带最小宽度。
+     *
+     * <p>多输入元件在默认 100% 缩放下空间很紧，单纯依赖圆点半径会导致 in0/in1 命中区域重叠。
+     * 侧边命中带按端口序号切分纵向区域，让玩家可以稳定连到 AND/OR 的两个输入。</p>
+     */
+    private static final int PORT_HIT_BAND_WIDTH = 4;
+
+    /**
+     * 连线鼠标命中距离。
+     */
+    private static final int WIRE_HIT_DISTANCE = 3;
+
+    /**
+     * 选框背景色。
+     */
+    private static final int SELECTION_BOX_FILL_COLOR = 0x2280DEEA;
+
+    /**
+     * 选框边框色。
+     */
+    private static final int SELECTION_BOX_BORDER_COLOR = 0xFF80DEEA;
+
+    /**
+     * 撤销历史最大步数。
+     *
+     * <p>需求要求保留最近 20 步快照。这里保存的是 LogicGraph 不可变快照，不包含名称、阈值或面配置。</p>
+     */
+    private static final int MAX_HISTORY_SIZE = 20;
+
+    /**
+     * MAP 参数弹层宽度。
+     */
+    private static final int MAP_EDITOR_WIDTH = 184;
+
+    /**
+     * MAP 参数弹层高度。
+     */
+    private static final int MAP_EDITOR_HEIGHT = 94;
+
+    /**
+     * MAP 参数弹层背景色。
+     */
+    private static final int MAP_EDITOR_BACKGROUND_COLOR = 0xEE202124;
 
     /**
      * 输入引脚区左上角 X 坐标，使用面板相对坐标。
@@ -173,6 +305,26 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * 输入信号调试区数值条前景色。
      */
     private static final int SIGNAL_DEBUG_BAR_COLOR = 0xFF42A5F5;
+
+    /**
+     * 引脚区信号强度条宽度。
+     *
+     * <p>该宽度要同时容纳在 54 像素引脚面板内，左侧还要放方向、数字和连接点，因此保持为 18 像素。</p>
+     */
+    private static final int SIGNAL_DEBUG_BAR_WIDTH = 16;
+
+    /**
+     * 引脚区信号强度条高度。
+     */
+    private static final int SIGNAL_DEBUG_BAR_HEIGHT = 5;
+
+    /**
+     * 自定义小号悬浮提示文字缩放比例。
+     *
+     * <p>原版 Tooltip 字体在当前编辑器高 GUI 缩放下显得过大。画布、端口和引脚这类高频提示统一使用更小字号自绘，
+     * 避免遮挡正在编辑的连线和元件。</p>
+     */
+    private static final float SMALL_TOOLTIP_SCALE = 0.68F;
 
     /**
      * 底部复杂度显示区左侧 X 坐标，使用面板相对坐标。
@@ -386,6 +538,19 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     private FaceConfig draftFaceConfig;
 
     /**
+     * GUI 内用于测试草稿电路的输入信号强度。
+     *
+     * <p>该映射只存在于客户端编辑器会话中，不写入芯片 NBT，也不会发给服务端。
+     * 玩家可以拖动左侧输入面板的强度条，右侧输出面板会用当前草稿逻辑图即时计算显示。</p>
+     */
+    private final EnumMap<Direction, Integer> debugInputSignals = new EnumMap<>(Direction.class);
+
+    /**
+     * 当前正在拖动调试输入强度条的方向。
+     */
+    private Direction draggingDebugInputDirection;
+
+    /**
      * 草稿状态下当前编辑的逻辑图。
      *
      * <p>该字段初始化为菜单同步的图。点击放置、拖拽移动和后续连线编辑都会替换为新的不可变图实例，
@@ -394,11 +559,29 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     private LogicGraph draftGraph;
 
     /**
-     * 当前从左侧元件库中选中的元件类型。
+     * 当前从左侧元件库中选中的待放置元件类型。
      *
-     * <p>该字段只表达客户端编辑意图。玩家点击元件库后，再短点画布空白位置即可创建对应 LogicElement。</p>
+     * <p>该字段只表达客户端编辑意图。玩家点击元件库后，再短点画布空白位置创建一个 LogicElement；
+     * 放置成功或取消画布选择后会清空该字段，避免进入“持续添加元件”的模式。</p>
      */
-    private ElementType selectedElementType = ElementType.AND;
+    private ElementType selectedElementType;
+
+    /**
+     * 当前小号悬浮提示内容。
+     *
+     * <p>该提示只用于画布和引脚这类编辑区信息。原版按钮 Tooltip 仍由对应控件自己处理。</p>
+     */
+    private Component smallTooltipText;
+
+    /**
+     * 当前小号悬浮提示 X 坐标。
+     */
+    private int smallTooltipMouseX;
+
+    /**
+     * 当前小号悬浮提示 Y 坐标。
+     */
+    private int smallTooltipMouseY;
 
     /**
      * 当前画布中被选中的元件 ID。
@@ -409,12 +592,87 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     private String selectedElementId;
 
     /**
+     * 当前画布中被多选选中的元件 ID 集合。
+     *
+     * <p>集合只存在于当前 GUI 会话。主选中元件仍由 selectedElementId 表示，多选集合用于框选高亮和批量移动。</p>
+     */
+    private final Set<String> selectedElementIds = new HashSet<>();
+
+    /**
+     * 当前选中的连线 ID。
+     *
+     * <p>连线选中态用于 Delete/Backspace 删除前的反馈和悬停高亮，不进入逻辑图持久化数据。</p>
+     */
+    private String selectedWireId;
+
+    /**
+     * 当前正在被鼠标悬停的连线 ID。
+     *
+     * <p>该字段每帧根据鼠标位置重新计算，只用于渲染高亮和提示。</p>
+     */
+    private String hoveredWireId;
+
+    /**
+     * 当前正在拖拽创建连线的起始端口。
+     *
+     * <p>起点可以是元件输出端或物理输入引脚，也允许玩家从输入端反向开始拖拽；释放时会统一归一化为 output -> input。</p>
+     */
+    private PortHit draggingWireStart;
+
+    /**
+     * 当前连线拖拽过程中的鼠标 X 坐标。
+     */
+    private int draggingWireMouseX;
+
+    /**
+     * 当前连线拖拽过程中的鼠标 Y 坐标。
+     */
+    private int draggingWireMouseY;
+
+    /**
+     * 当前可能被短点切换模式的引脚节点。
+     *
+     * <p>外部引脚节点同时承担“短点切换输入/输出/禁用”和“拖拽创建连线”两种操作。
+     * 鼠标释放时如果没有形成拖拽，则执行模式切换；如果已经拖出距离，则尝试创建连线。</p>
+     */
+    private PinHover pendingPinToggle;
+
+    /**
+     * 本次端口拖拽是否已经超过短点阈值。
+     */
+    private boolean wireDragMoved;
+
+    /**
+     * 端口按下时的鼠标 X 坐标。
+     */
+    private int wirePressMouseX;
+
+    /**
+     * 端口按下时的鼠标 Y 坐标。
+     */
+    private int wirePressMouseY;
+
+    /**
      * 当前正在拖拽的画布元件 ID。
      *
      * <p>该字段只在鼠标左键按下到释放之间有效。拖拽过程会修改 draftGraph 中对应元件的坐标，
      * 但不会修改元件 ID、类型、参数或连线，因此已有连线可以继续指向同一个元件。</p>
      */
     private String draggingElementId;
+
+    /**
+     * 元件拖拽过程中作为位移基准的起始格。
+     *
+     * <p>批量移动时会用当前鼠标所在目标格与该起始格计算整体偏移，保证选中的多个元件保持相对位置。</p>
+     */
+    private CanvasCell dragStartCell;
+
+    /**
+     * 本次元件拖拽是否已经写入过撤销快照。
+     *
+     * <p>移动操作会产生连续 mouseDragged 事件，但撤销历史只应记录拖动前的一张快照，避免一次拖拽消耗多步历史。</p>
+     */
+    private boolean movementUndoRecorded;
 
     /**
      * 当前是否正在通过空白画布区域拖拽平移视图。
@@ -476,9 +734,83 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     private boolean canvasDragged;
 
     /**
+     * 当前是否正在用左键框选元件。
+     *
+     * <p>左键空白长按拖拽只负责框选，右键空白拖拽只负责平移画布。两类操作分离后，
+     * 玩家在画布中做范围选择时不会误移动视图，移动视图时也不会误修改选择集合。</p>
+     */
+    private boolean selectingElements;
+
+    /**
+     * 框选起点屏幕 X 坐标。
+     */
+    private int selectionStartMouseX;
+
+    /**
+     * 框选起点屏幕 Y 坐标。
+     */
+    private int selectionStartMouseY;
+
+    /**
+     * 框选当前终点屏幕 X 坐标。
+     */
+    private int selectionEndMouseX;
+
+    /**
+     * 框选当前终点屏幕 Y 坐标。
+     */
+    private int selectionEndMouseY;
+
+    /**
      * 空白画布短点释放时准备放置元件的逻辑坐标。
      */
     private CanvasCell pendingPlacementCell;
+
+    /**
+     * 撤销历史栈。
+     *
+     * <p>每次可撤销编辑发生前压入当前 LogicGraph；执行撤销时再把当前图压入 redoStack。</p>
+     */
+    private final ArrayDeque<LogicGraph> undoStack = new ArrayDeque<>();
+
+    /**
+     * 重做历史栈。
+     *
+     * <p>任何新的编辑动作都会清空该栈，保持常见编辑器的线性历史语义。</p>
+     */
+    private final ArrayDeque<LogicGraph> redoStack = new ArrayDeque<>();
+
+    /**
+     * 当前正在编辑参数的 MAP 元件 ID。
+     *
+     * <p>为空表示 MAP 参数弹层关闭。弹层只编辑元件 params，不改变元件类型或坐标。</p>
+     */
+    private String editingMapElementId;
+
+    /**
+     * MAP 输入端口数量输入框。
+     */
+    private EditBox mapInputCountBox;
+
+    /**
+     * MAP 输出端口数量输入框。
+     */
+    private EditBox mapOutputCountBox;
+
+    /**
+     * MAP 映射表输入框。
+     */
+    private EditBox mapTableBox;
+
+    /**
+     * MAP 参数保存按钮。
+     */
+    private Button mapSaveButton;
+
+    /**
+     * MAP 参数取消按钮。
+     */
+    private Button mapCancelButton;
 
     /**
      * 元件库按钮缓存。
@@ -516,17 +848,20 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         super.init();
         elementButtons.clear();
         cureButton = null;
+        resetCanvasSessionState();
         if (menu.status() == ChipStatus.SEALED) {
-            addRenderableWidget(Button.builder(
-                            Component.translatable("button.chipforge.chip.adjust"),
-                            button -> {
-                                if (minecraft != null && minecraft.gameMode != null) {
-                                    minecraft.gameMode.handleInventoryButtonClick(menu.containerId, ChipEditorMenu.ADJUST_BUTTON_ID);
-                                }
-                            }
-                    )
-                    .bounds(leftPos + imageWidth - 74, topPos + imageHeight - 30, 58, 20)
-                    .build());
+            addRenderableWidget(new CompactTextButton(
+                    leftPos + imageWidth - 68,
+                    topPos + imageHeight - 20,
+                    56,
+                    16,
+                    Component.translatable("button.chipforge.chip.adjust"),
+                    button -> {
+                        if (minecraft != null && minecraft.gameMode != null) {
+                            minecraft.gameMode.handleInventoryButtonClick(menu.containerId, ChipEditorMenu.ADJUST_BUTTON_ID);
+                        }
+                    }
+            ));
         } else if (menu.status() == ChipStatus.DRAFT) {
             initDraftControls();
         }
@@ -540,7 +875,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         draftFaceConfig = menu.faceConfig();
         draftGraph = menu.graph();
 
-        nameEditBox = new EditBox(font, leftPos + CONTENT_LEFT + TOP_LABEL_WIDTH, topPos + 25, TOP_CONTROL_WIDTH, 14, Component.translatable("screen.chipforge.chip.name_input"));
+        nameEditBox = new EditBox(font, leftPos + CONTENT_LEFT + TOP_LABEL_WIDTH, topPos + 25, TOP_CONTROL_WIDTH, 12, Component.translatable("screen.chipforge.chip.name_input"));
         nameEditBox.setMaxLength(MAX_NAME_LENGTH);
         nameEditBox.setValue(menu.chipName());
         addRenderableWidget(nameEditBox);
@@ -549,14 +884,90 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
 
         initElementPalette();
 
-        addRenderableWidget(Button.builder(Component.translatable("button.chipforge.chip.save_draft"), button -> sendSaveDraft())
-                .bounds(leftPos + imageWidth - 134, topPos + imageHeight - 20, 60, 16)
-                .build());
-        cureButton = Button.builder(Component.translatable("button.chipforge.chip.cure"), button -> sendCure())
-                .bounds(leftPos + imageWidth - 68, topPos + imageHeight - 20, 56, 16)
-                .build();
+        addRenderableWidget(new CompactTextButton(
+                leftPos + imageWidth - 134,
+                topPos + imageHeight - 20,
+                60,
+                16,
+                Component.translatable("button.chipforge.chip.save_draft"),
+                button -> sendSaveDraft()
+        ));
+        cureButton = new CompactTextButton(
+                leftPos + imageWidth - 68,
+                topPos + imageHeight - 20,
+                56,
+                16,
+                Component.translatable("button.chipforge.chip.cure"),
+                button -> sendCure()
+        );
         refreshCureButton();
         addRenderableWidget(cureButton);
+    }
+
+    /**
+     * 清理当前编辑器会话内的临时画布状态。
+     *
+     * <p>这些状态不属于芯片数据：选择、高亮、拖拽和撤销历史只服务于当前打开的 GUI。
+     * 重新 init、保存、固化或关闭界面时都可以安全丢弃，避免跨会话残留引用已经不存在的元件 ID。</p>
+     */
+    private void resetCanvasSessionState() {
+        selectedElementId = null;
+        selectedElementType = null;
+        selectedElementIds.clear();
+        selectedWireId = null;
+        hoveredWireId = null;
+        draggingWireStart = null;
+        pendingPinToggle = null;
+        wireDragMoved = false;
+        draggingElementId = null;
+        dragStartCell = null;
+        movementUndoRecorded = false;
+        panningCanvas = false;
+        selectingElements = false;
+        pendingPlacementCell = null;
+        undoStack.clear();
+        redoStack.clear();
+        editingMapElementId = null;
+        draggingDebugInputDirection = null;
+        debugInputSignals.clear();
+        for (Direction direction : Direction.values()) {
+            debugInputSignals.put(direction, 0);
+        }
+        mapInputCountBox = null;
+        mapOutputCountBox = null;
+        mapTableBox = null;
+        mapSaveButton = null;
+        mapCancelButton = null;
+    }
+
+    /**
+     * 关闭 MAP 参数弹层并移除相关控件。
+     *
+     * <p>弹层控件通过 Screen 的 widget 列表参与焦点、键盘和鼠标事件。关闭时必须从列表移除，
+     * 否则不可见输入框仍可能消费键盘输入。</p>
+     */
+    private void closeMapEditor() {
+        if (mapInputCountBox != null) {
+            removeWidget(mapInputCountBox);
+        }
+        if (mapOutputCountBox != null) {
+            removeWidget(mapOutputCountBox);
+        }
+        if (mapTableBox != null) {
+            removeWidget(mapTableBox);
+        }
+        if (mapSaveButton != null) {
+            removeWidget(mapSaveButton);
+        }
+        if (mapCancelButton != null) {
+            removeWidget(mapCancelButton);
+        }
+        editingMapElementId = null;
+        mapInputCountBox = null;
+        mapOutputCountBox = null;
+        mapTableBox = null;
+        mapSaveButton = null;
+        mapCancelButton = null;
     }
 
     /**
@@ -573,7 +984,6 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
             Button button = Button.builder(Component.literal(elementAbbreviation(elementType)), ignored -> selectElementType(elementType))
                     .bounds(x, y, PALETTE_BUTTON_WIDTH, PALETTE_BUTTON_HEIGHT)
                     .build();
-            button.setTooltip(elementTooltip(elementType));
             elementButtons.put(elementType, button);
             addRenderableWidget(button);
             index++;
@@ -586,7 +996,14 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * @param elementType 玩家选择的元件类型。
      */
     private void selectElementType(ElementType elementType) {
+        if (selectedElementType == elementType) {
+            selectedElementType = null;
+            return;
+        }
         selectedElementType = elementType;
+        selectedElementId = null;
+        selectedElementIds.clear();
+        selectedWireId = null;
     }
 
     /**
@@ -609,6 +1026,9 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      */
     private void sendSaveDraft() {
         String chipName = nameEditBox == null ? menu.chipName() : nameEditBox.getValue();
+        closeMapEditor();
+        undoStack.clear();
+        redoStack.clear();
         ClientPacketDistributor.sendToServer(new SaveDraftPayload(
                 menu.containerId,
                 menu.blockPos(),
@@ -624,6 +1044,9 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      */
     private void sendCure() {
         String chipName = nameEditBox == null ? menu.chipName() : nameEditBox.getValue();
+        closeMapEditor();
+        undoStack.clear();
+        redoStack.clear();
         ClientPacketDistributor.sendToServer(new CureChipPayload(
                 menu.containerId,
                 menu.blockPos(),
@@ -694,13 +1117,35 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         refreshCureButton();
+        smallTooltipText = null;
+        hoveredWireId = isDraftEditingReady() ? wireAt(mouseX, mouseY).map(Wire::id).orElse(null) : null;
         renderBackground(graphics, mouseX, mouseY, partialTick);
         super.render(graphics, mouseX, mouseY, partialTick);
         renderElementPaletteSelection(graphics);
-        renderCanvasHover(graphics, mouseX, mouseY);
-        renderCanvasElementSelection(graphics);
-        renderPinTooltips(graphics, mouseX, mouseY);
+        renderElementPaletteTooltip(mouseX, mouseY);
+        if (isDraftEditingReady()) {
+            renderCanvasHover(graphics, mouseX, mouseY);
+            renderWireDragPreview(graphics);
+            renderSelectionBox(graphics);
+            renderCanvasElementSelection(graphics);
+            renderCanvasPortTooltips(graphics, mouseX, mouseY);
+            renderWireTooltip(graphics, mouseX, mouseY);
+            renderPinTooltips(graphics, mouseX, mouseY);
+        }
         renderTooltip(graphics, mouseX, mouseY);
+        renderSmallTooltip(graphics);
+    }
+
+    /**
+     * 判断当前界面是否具备草稿编辑所需的完整客户端状态。
+     *
+     * <p>已固化查看界面不会初始化 draftFaceConfig 和 draftGraph，只展示静态信息和“调整”按钮。
+     * 所有画布悬停、端口命中、连线高亮和调试信号都必须先通过该守卫，避免查看态复用编辑态渲染路径时访问空草稿数据。</p>
+     *
+     * @return 当前处于草稿状态且草稿面配置、逻辑图都已经初始化时返回 true。
+     */
+    private boolean isDraftEditingReady() {
+        return menu.status() == ChipStatus.DRAFT && draftFaceConfig != null && draftGraph != null;
     }
 
     /**
@@ -716,23 +1161,136 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      */
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (isMapEditorOpen()) {
+            if (isInsideMapEditor((int) event.x(), (int) event.y())) {
+                return super.mouseClicked(event, doubleClick);
+            }
+            closeMapEditor();
+            return true;
+        }
+        if (event.button() == 1 && menu.status() == ChipStatus.DRAFT && isInsideCanvas((int) event.x(), (int) event.y())) {
+            clearFocus();
+            Optional<LogicElement> clickedElement = elementAt((int) event.x(), (int) event.y());
+            if (clickedElement.isPresent()) {
+                selectedElementId = clickedElement.get().id();
+                selectedWireId = null;
+                if (!selectedElementIds.contains(selectedElementId)) {
+                    selectedElementIds.clear();
+                    selectedElementIds.add(selectedElementId);
+                }
+                selectedElementType = null;
+                draggingElementId = selectedElementId;
+                canvasCellAt((int) event.x(), (int) event.y()).ifPresent(cell -> dragStartCell = cell);
+                movementUndoRecorded = false;
+            } else {
+                draggingElementId = null;
+                panningCanvas = true;
+                canvasDragged = false;
+                canvasPressMouseX = (int) event.x();
+                canvasPressMouseY = (int) event.y();
+                lastCanvasPanMouseX = (int) event.x();
+                lastCanvasPanMouseY = (int) event.y();
+            }
+            return true;
+        }
         if (event.button() == 0 && menu.status() == ChipStatus.DRAFT) {
-            Optional<PinHover> pinHover = pinAt((int) event.x(), (int) event.y());
-            if (pinHover.isPresent()) {
-                toggleFaceModeFromPin(pinHover.get());
+            Optional<Direction> signalBar = inputSignalBarAt((int) event.x(), (int) event.y());
+            if (signalBar.isPresent()) {
+                clearFocus();
+                draggingDebugInputDirection = signalBar.get();
+                updateDebugInputSignal(signalBar.get(), (int) event.x());
                 return true;
             }
         }
         if (event.button() == 0 && menu.status() == ChipStatus.DRAFT) {
+            Optional<PinHover> pinNode = pinNodeAt((int) event.x(), (int) event.y());
+            if (pinNode.isPresent()) {
+                clearFocus();
+                pendingPinToggle = pinNode.get();
+                wirePressMouseX = (int) event.x();
+                wirePressMouseY = (int) event.y();
+                wireDragMoved = false;
+                draggingWireStart = activeExternalPortHit(pinNode.get()).orElse(null);
+                draggingWireMouseX = (int) event.x();
+                draggingWireMouseY = (int) event.y();
+                selectedWireId = null;
+                return true;
+            }
+        }
+        if (event.button() == 0 && menu.status() == ChipStatus.DRAFT) {
+            Optional<PortHit> portHit = internalPortAt((int) event.x(), (int) event.y());
+            if (portHit.isPresent()) {
+                clearFocus();
+                draggingWireStart = portHit.get();
+                draggingWireMouseX = (int) event.x();
+                draggingWireMouseY = (int) event.y();
+                wirePressMouseX = (int) event.x();
+                wirePressMouseY = (int) event.y();
+                wireDragMoved = true;
+                selectedWireId = null;
+                return true;
+            }
+        }
+        if (event.button() == 0 && menu.status() == ChipStatus.DRAFT) {
+            clearFocus();
             Optional<CanvasCell> clickedCell = canvasCellAt((int) event.x(), (int) event.y());
             if (clickedCell.isEmpty()) {
+                Optional<Wire> clickedWire = wireAt((int) event.x(), (int) event.y());
+                if (clickedWire.isPresent()) {
+                    selectedWireId = clickedWire.get().id();
+                    selectedElementId = null;
+                    selectedElementIds.clear();
+                    selectedElementType = null;
+                    return true;
+                }
                 return super.mouseClicked(event, doubleClick);
             }
             Optional<LogicElement> clickedElement = elementAt((int) event.x(), (int) event.y());
-            selectedElementId = clickedElement.map(LogicElement::id).orElse(null);
-            draggingElementId = selectedElementId;
-            panningCanvas = clickedElement.isEmpty();
-            pendingPlacementCell = clickedElement.isEmpty() ? clickedCell.get() : null;
+            Optional<Wire> clickedWire = wireAt((int) event.x(), (int) event.y());
+            if (clickedElement.isEmpty() && clickedWire.isPresent()) {
+                selectedWireId = clickedWire.get().id();
+                selectedElementId = null;
+                selectedElementIds.clear();
+                selectedElementType = null;
+                return true;
+            }
+            if (doubleClick && clickedElement.isPresent() && clickedElement.get().type() == ElementType.MAP) {
+                openMapEditor(clickedElement.get());
+                return true;
+            }
+            if (event.hasShiftDown() && clickedElement.isPresent()) {
+                toggleElementSelection(clickedElement.get().id());
+                return true;
+            }
+            if (clickedElement.isPresent()) {
+                String clickedElementId = clickedElement.get().id();
+                if (selectedElementIds.size() == 1 && selectedElementIds.contains(clickedElementId)) {
+                    selectedElementId = null;
+                    selectedElementIds.clear();
+                    selectedWireId = null;
+                    return true;
+                }
+                selectedElementId = clickedElementId;
+                selectedWireId = null;
+                selectedElementType = null;
+                if (!selectedElementIds.contains(selectedElementId)) {
+                    selectedElementIds.clear();
+                    selectedElementIds.add(selectedElementId);
+                }
+            } else {
+                selectedElementId = null;
+                selectedElementIds.clear();
+                selectedWireId = null;
+                if (selectedElementType == null) {
+                    selectingElements = true;
+                    selectionStartMouseX = (int) event.x();
+                    selectionStartMouseY = (int) event.y();
+                    selectionEndMouseX = selectionStartMouseX;
+                    selectionEndMouseY = selectionStartMouseY;
+                }
+            }
+            panningCanvas = false;
+            pendingPlacementCell = clickedElement.isEmpty() && selectedElementType != null ? clickedCell.get() : null;
             canvasDragged = false;
             canvasPressMouseX = (int) event.x();
             canvasPressMouseY = (int) event.y();
@@ -757,11 +1315,41 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      */
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
-        if (event.button() == 0 && draggingElementId != null && menu.status() == ChipStatus.DRAFT) {
+        if (event.button() == 0 && draggingDebugInputDirection != null && menu.status() == ChipStatus.DRAFT) {
+            updateDebugInputSignal(draggingDebugInputDirection, (int) event.x());
+            return true;
+        }
+        if (event.button() == 0 && draggingWireStart != null && menu.status() == ChipStatus.DRAFT) {
+            if (Math.abs((int) event.x() - wirePressMouseX) >= 3 || Math.abs((int) event.y() - wirePressMouseY) >= 3) {
+                wireDragMoved = true;
+            }
+            draggingWireMouseX = (int) event.x();
+            draggingWireMouseY = (int) event.y();
+            return true;
+        }
+        if (event.button() == 0 && pendingPinToggle != null && draggingWireStart == null && menu.status() == ChipStatus.DRAFT) {
+            if (Math.abs((int) event.x() - wirePressMouseX) >= 3 || Math.abs((int) event.y() - wirePressMouseY) >= 3) {
+                wireDragMoved = true;
+            }
+            return true;
+        }
+        if (event.button() == 0 && selectingElements && menu.status() == ChipStatus.DRAFT) {
+            selectionEndMouseX = (int) event.x();
+            selectionEndMouseY = (int) event.y();
+            canvasDragged = true;
+            return true;
+        }
+        if (event.button() == 0 && pendingPlacementCell != null && menu.status() == ChipStatus.DRAFT) {
+            if (Math.abs((int) event.x() - canvasPressMouseX) >= 3 || Math.abs((int) event.y() - canvasPressMouseY) >= 3) {
+                canvasDragged = true;
+            }
+            return true;
+        }
+        if (event.button() == 1 && draggingElementId != null && menu.status() == ChipStatus.DRAFT) {
             canvasCellAt((int) event.x(), (int) event.y()).ifPresent(this::moveDraggingElementTo);
             return true;
         }
-        if (event.button() == 0 && panningCanvas && menu.status() == ChipStatus.DRAFT) {
+        if (event.button() == 1 && panningCanvas && menu.status() == ChipStatus.DRAFT) {
             if (Math.abs((int) event.x() - canvasPressMouseX) >= 3 || Math.abs((int) event.y() - canvasPressMouseY) >= 3) {
                 canvasDragged = true;
             }
@@ -782,16 +1370,85 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      */
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
-        if (event.button() == 0 && (draggingElementId != null || panningCanvas)) {
-            if (panningCanvas && !canvasDragged && pendingPlacementCell != null) {
+        if (event.button() == 0 && draggingDebugInputDirection != null) {
+            updateDebugInputSignal(draggingDebugInputDirection, (int) event.x());
+            draggingDebugInputDirection = null;
+            return true;
+        }
+        if (event.button() == 0 && draggingWireStart != null) {
+            if (wireDragMoved) {
+                finishWireDrag((int) event.x(), (int) event.y());
+            } else if (pendingPinToggle != null) {
+                toggleFaceModeFromPin(pendingPinToggle);
+            }
+            draggingWireStart = null;
+            pendingPinToggle = null;
+            wireDragMoved = false;
+            return true;
+        }
+        if (event.button() == 0 && pendingPinToggle != null) {
+            if (!wireDragMoved) {
+                toggleFaceModeFromPin(pendingPinToggle);
+            }
+            pendingPinToggle = null;
+            wireDragMoved = false;
+            return true;
+        }
+        if (event.button() == 0 && selectingElements) {
+            selectionEndMouseX = (int) event.x();
+            selectionEndMouseY = (int) event.y();
+            selectElementsInBox();
+            selectingElements = false;
+            pendingPlacementCell = null;
+            return true;
+        }
+        if (event.button() == 0 && pendingPlacementCell != null) {
+            if (!canvasDragged) {
                 placeSelectedElementAt(pendingPlacementCell);
             }
+            pendingPlacementCell = null;
+            return true;
+        }
+        if (event.button() == 1 && (draggingElementId != null || panningCanvas)) {
             draggingElementId = null;
+            dragStartCell = null;
+            movementUndoRecorded = false;
             panningCanvas = false;
             pendingPlacementCell = null;
             return true;
         }
         return super.mouseReleased(event);
+    }
+
+    /**
+     * 处理撤销和重做快捷键。
+     *
+     * <p>当文本输入框获得焦点时，键盘事件优先交给原版控件，避免玩家编辑芯片名称或 MAP 参数时误触画布历史。
+     * 画布获得焦点后，Ctrl+Z 撤销最近一次图编辑，Ctrl+Y 恢复最近一次撤销。</p>
+     *
+     * @param event 当前键盘事件。
+     * @return 本界面是否处理了该按键。
+     */
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        if (isEditBoxFocused()) {
+            return super.keyPressed(event);
+        }
+        if (menu.status() == ChipStatus.DRAFT && event.hasControlDownWithQuirk() && !event.hasAltDown()) {
+            if (event.key() == 90) {
+                undoGraphEdit();
+                return true;
+            }
+            if (event.key() == 89) {
+                redoGraphEdit();
+                return true;
+            }
+        }
+        if (menu.status() == ChipStatus.DRAFT && !event.hasControlDownWithQuirk() && !event.hasAltDown() && (event.key() == 261 || event.key() == 259)) {
+            deleteSelectedCanvasObjects();
+            return true;
+        }
+        return super.keyPressed(event);
     }
 
     /**
@@ -821,6 +1478,19 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     }
 
     /**
+     * 关闭界面并销毁本次会话的撤销历史。
+     *
+     * <p>撤销/重做只服务于当前编辑会话，不写入 NBT 或网络 payload。关闭时显式清空，避免后续重新打开误认为历史可恢复。</p>
+     */
+    @Override
+    public void onClose() {
+        closeMapEditor();
+        undoStack.clear();
+        redoStack.clear();
+        super.onClose();
+    }
+
+    /**
      * 绘制占位面板背景。
      *
      * @param graphics GUI 绘制上下文。
@@ -837,6 +1507,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         graphics.fill(leftPos + imageWidth - 1, topPos, leftPos + imageWidth, topPos + imageHeight, BORDER_COLOR);
         renderPinPanels(graphics);
         renderCanvas(graphics);
+        renderMapEditorBackground(graphics);
         renderBottomComplexityBar(graphics);
     }
 
@@ -867,17 +1538,17 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * @param graphics GUI 绘制上下文。
      */
     private void renderDraftLabels(GuiGraphics graphics) {
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.name_label"), CONTENT_LEFT, 28, MUTED_TEXT_COLOR, false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.threshold_label"), CONTENT_LEFT, 46, MUTED_TEXT_COLOR, false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.tier", menu.tier().displayName()), 228, 28, MUTED_TEXT_COLOR, false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.complexity", currentDraftComplexity(), menu.tier().complexityLimit()), 228, 46, complexityTextColor(), false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.elements"), PALETTE_LEFT, 72, MUTED_TEXT_COLOR, false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.input_pins"), INPUT_PIN_LEFT, 72, MUTED_TEXT_COLOR, false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.canvas"), CANVAS_LEFT, 72, MUTED_TEXT_COLOR, false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.canvas_zoom", canvasZoomPercent), CANVAS_LEFT + 38, 72, MUTED_TEXT_COLOR, false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.output_pins"), OUTPUT_PIN_LEFT, 72, MUTED_TEXT_COLOR, false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.cure_count", menu.cureCount()), CONTENT_LEFT, imageHeight - 16, MUTED_TEXT_COLOR, false);
-        graphics.drawString(font, Component.translatable("screen.chipforge.chip.complexity", currentDraftComplexity(), menu.tier().complexityLimit()), BOTTOM_COMPLEXITY_LEFT, BOTTOM_COMPLEXITY_TEXT_TOP, complexityTextColor(), false);
+        drawScaledString(graphics, Component.translatable("screen.chipforge.chip.name_label"), CONTENT_LEFT, 29, MUTED_TEXT_COLOR, LABEL_TEXT_SCALE);
+        drawScaledString(graphics, Component.translatable("screen.chipforge.chip.threshold_label"), CONTENT_LEFT, 47, MUTED_TEXT_COLOR, LABEL_TEXT_SCALE);
+        drawScaledString(graphics, Component.translatable("screen.chipforge.chip.tier", menu.tier().displayName()), 228, 29, MUTED_TEXT_COLOR, LABEL_TEXT_SCALE);
+        drawScaledString(graphics, Component.translatable("screen.chipforge.chip.elements"), PALETTE_LEFT, 73, MUTED_TEXT_COLOR, LABEL_TEXT_SCALE);
+        drawScaledString(graphics, Component.translatable("screen.chipforge.chip.input_pins"), INPUT_PIN_LEFT, 73, MUTED_TEXT_COLOR, LABEL_TEXT_SCALE);
+        drawScaledString(graphics, Component.translatable("screen.chipforge.chip.canvas"), CANVAS_LEFT, 73, MUTED_TEXT_COLOR, LABEL_TEXT_SCALE);
+        drawScaledString(graphics, Component.translatable("screen.chipforge.chip.canvas_zoom", canvasZoomPercent), CANVAS_LEFT + 32, 73, MUTED_TEXT_COLOR, LABEL_TEXT_SCALE);
+        drawScaledString(graphics, Component.translatable("screen.chipforge.chip.output_pins"), OUTPUT_PIN_LEFT, 73, MUTED_TEXT_COLOR, LABEL_TEXT_SCALE);
+        drawScaledString(graphics, Component.translatable("screen.chipforge.chip.cure_count", menu.cureCount()), CONTENT_LEFT, imageHeight - 15, MUTED_TEXT_COLOR, FOOTER_TEXT_SCALE);
+        drawScaledString(graphics, Component.translatable("screen.chipforge.chip.complexity", currentDraftComplexity(), menu.tier().complexityLimit()), BOTTOM_COMPLEXITY_LEFT, BOTTOM_COMPLEXITY_TEXT_TOP, complexityTextColor(), FOOTER_TEXT_SCALE);
+        renderMapEditorLabels(graphics);
     }
 
     /**
@@ -900,9 +1571,37 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         if (menu.status() != ChipStatus.DRAFT) {
             return;
         }
+        if (selectedElementType == null) {
+            return;
+        }
         Button button = elementButtons.get(selectedElementType);
         if (button != null) {
             graphics.renderOutline(button.getX() - 1, button.getY() - 1, button.getWidth() + 2, button.getHeight() + 2, SELECTED_ELEMENT_COLOR);
+        }
+    }
+
+    /**
+     * 绘制元件库按钮的小号悬浮提示。
+     *
+     * <p>元件库按钮不再使用原版 Tooltip，因为原版字号在紧凑编辑器中会遮挡画布。这里按按钮命中后复用同一套
+     * 小号提示渲染，让元件、端口、引脚和信号条的提示视觉保持一致。</p>
+     *
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     */
+    private void renderElementPaletteTooltip(int mouseX, int mouseY) {
+        if (menu.status() != ChipStatus.DRAFT) {
+            return;
+        }
+        for (Map.Entry<ElementType, Button> entry : elementButtons.entrySet()) {
+            Button button = entry.getValue();
+            if (mouseX >= button.getX()
+                    && mouseX < button.getX() + button.getWidth()
+                    && mouseY >= button.getY()
+                    && mouseY < button.getY() + button.getHeight()) {
+                setSmallTooltip(elementTooltipText(entry.getKey()), mouseX, mouseY);
+                return;
+            }
         }
     }
 
@@ -929,7 +1628,11 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
                 graphics.fill(x + dotX, y + dotY, x + dotX + 1, y + dotY + 1, CANVAS_DOT_COLOR);
             }
         }
+        graphics.disableScissor();
+        renderCanvasWires(graphics);
+        graphics.enableScissor(x, y, x + CANVAS_SIZE, y + CANVAS_SIZE);
         renderCanvasElements(graphics, x, y);
+        renderCanvasElementPorts(graphics);
         graphics.disableScissor();
         graphics.renderOutline(x, y, CANVAS_SIZE, CANVAS_SIZE, BORDER_COLOR);
     }
@@ -970,17 +1673,20 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
             FaceMode mode = draftFaceConfig.mode(direction);
             boolean active = inputPanel ? mode == FaceMode.INPUT : mode == FaceMode.OUTPUT;
             int color = active ? faceModeColor(mode) : PIN_INACTIVE_COLOR;
-            int nodeX = inputPanel ? x + 18 : x + 4;
-            int labelX = inputPanel ? x + 4 : x + 14;
+            int nodeX = inputPanel ? inputPinNodeX(x) : outputPinNodeX(x);
+            int labelX = inputPanel ? x + 4 : x + 12;
             graphics.fill(nodeX, rowY + 3, nodeX + PIN_NODE_SIZE, rowY + 3 + PIN_NODE_SIZE, color);
             graphics.renderOutline(nodeX, rowY + 3, PIN_NODE_SIZE, PIN_NODE_SIZE, active ? SELECTED_ELEMENT_COLOR : CANVAS_DOT_COLOR);
             graphics.drawString(font, directionIcon(direction), labelX, rowY + 2, active ? TEXT_COLOR : MUTED_TEXT_COLOR, false);
             if (inputPanel) {
                 int signal = debugInputSignal(direction);
-                renderSignalDebugBar(graphics, x + 28, rowY + 2, signal, mode == FaceMode.INPUT);
-                graphics.drawString(font, Integer.toString(signal), x + 47, rowY + 2, active ? TEXT_COLOR : MUTED_TEXT_COLOR, false);
+                renderSignalDebugBar(graphics, inputSignalBarX(x), rowY + 2, signal, mode == FaceMode.INPUT, faceModeColor(FaceMode.INPUT));
+                String signalText = Integer.toString(signal);
+                graphics.drawString(font, signalText, nodeX - 2 - font.width(signalText), rowY + 2, active ? TEXT_COLOR : MUTED_TEXT_COLOR, false);
             } else {
-                graphics.drawString(font, faceModeIcon(mode), x + 32, rowY + 2, active ? TEXT_COLOR : MUTED_TEXT_COLOR, false);
+                int signal = debugOutputSignal(direction);
+                renderSignalDebugBar(graphics, outputSignalBarX(x), rowY + 2, signal, mode == FaceMode.OUTPUT, faceModeColor(FaceMode.OUTPUT));
+                graphics.drawString(font, Integer.toString(signal), x + 42, rowY + 2, active ? TEXT_COLOR : MUTED_TEXT_COLOR, false);
             }
             index++;
         }
@@ -1030,17 +1736,16 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * @param x 强度条左上角 X 坐标。
      * @param y 强度条左上角 Y 坐标。
      * @param signal 当前红石信号强度，合法范围 0-15。
-     * @param activeInput 当前行是否为启用的输入面。
+     * @param active 当前行是否为启用的输入或输出面。
+     * @param activeColor 当前行启用时使用的边框和输出填充颜色。
      */
-    private void renderSignalDebugBar(GuiGraphics graphics, int x, int y, int signal, boolean activeInput) {
-        int width = 15;
-        int height = 5;
-        graphics.fill(x, y + 1, x + width, y + 1 + height, SIGNAL_DEBUG_BAR_BACKGROUND_COLOR);
-        int filledWidth = Math.round(width * Mth.clamp(signal, 0, 15) / 15.0F);
-        if (activeInput && filledWidth > 0) {
-            graphics.fill(x, y + 1, x + filledWidth, y + 1 + height, SIGNAL_DEBUG_BAR_COLOR);
+    private void renderSignalDebugBar(GuiGraphics graphics, int x, int y, int signal, boolean active, int activeColor) {
+        graphics.fill(x, y + 1, x + SIGNAL_DEBUG_BAR_WIDTH, y + 1 + SIGNAL_DEBUG_BAR_HEIGHT, SIGNAL_DEBUG_BAR_BACKGROUND_COLOR);
+        int filledWidth = Math.round(SIGNAL_DEBUG_BAR_WIDTH * Mth.clamp(signal, 0, 15) / 15.0F);
+        if (active && filledWidth > 0) {
+            graphics.fill(x, y + 1, x + filledWidth, y + 1 + SIGNAL_DEBUG_BAR_HEIGHT, activeColor == INPUT_FACE_COLOR ? SIGNAL_DEBUG_BAR_COLOR : activeColor);
         }
-        graphics.renderOutline(x, y + 1, width, height, activeInput ? faceModeColor(FaceMode.INPUT) : CANVAS_DOT_COLOR);
+        graphics.renderOutline(x, y + 1, SIGNAL_DEBUG_BAR_WIDTH, SIGNAL_DEBUG_BAR_HEIGHT, active ? activeColor : CANVAS_DOT_COLOR);
     }
 
     /**
@@ -1053,7 +1758,485 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * @return 当前调试信号强度，占位阶段恒为 0。
      */
     private int debugInputSignal(Direction direction) {
-        return 0;
+        return debugInputSignals.getOrDefault(direction, 0);
+    }
+
+    /**
+     * 获取当前草稿图在指定输出面的调试输出信号。
+     *
+     * <p>该值只用于 GUI 预览。图结构未连完整、存在环路或当前面不是输出面时返回 0，
+     * 避免玩家编辑半成品电路时因为预览计算异常影响界面操作。</p>
+     *
+     * @param direction 物理面方向。
+     * @return 当前预览输出强度，范围 0-15。
+     */
+    private int debugOutputSignal(Direction direction) {
+        if (draftFaceConfig.mode(direction) != FaceMode.OUTPUT) {
+            return 0;
+        }
+        try {
+            if (!LOGIC_ENGINE.validate(draftGraph, draftFaceConfig).valid()) {
+                return 0;
+            }
+            CompiledGraph compiledGraph = LOGIC_ENGINE.compile(draftGraph, draftFaceConfig);
+            EvaluationResult result = LOGIC_ENGINE.evaluate(compiledGraph, new SignalVector(debugInputSignals), draftThreshold);
+            return result.outputs().get(direction);
+        } catch (RuntimeException ignored) {
+            return 0;
+        }
+    }
+
+    /**
+     * 命中测试左侧输入强度条。
+     *
+     * <p>只有已经配置为 INPUT 的面可以调整调试输入值；禁用或输出面点击强度条不会产生效果。</p>
+     *
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     * @return 命中的输入方向。
+     */
+    private Optional<Direction> inputSignalBarAt(int mouseX, int mouseY) {
+        int panelX = leftPos + INPUT_PIN_LEFT;
+        int panelY = topPos + PIN_TOP;
+        for (Direction direction : Direction.values()) {
+            if (draftFaceConfig.mode(direction) != FaceMode.INPUT) {
+                continue;
+            }
+            int rowY = panelY + direction.ordinal() * (PIN_ROW_HEIGHT + PIN_ROW_GAP);
+            int barX = inputSignalBarX(panelX);
+            int barY = rowY + 3;
+            if (mouseX >= barX && mouseX < barX + SIGNAL_DEBUG_BAR_WIDTH && mouseY >= barY && mouseY < barY + SIGNAL_DEBUG_BAR_HEIGHT + 2) {
+                return Optional.of(direction);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * 命中测试右侧输出强度条。
+     *
+     * <p>输出强度条只用于展示当前草稿图的即时计算结果，不允许玩家拖动修改。该方法只服务于小号 Tooltip，
+     * 所以只在对应物理面已经配置为 OUTPUT 时返回命中结果。</p>
+     *
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     * @return 命中的输出方向。
+     */
+    private Optional<Direction> outputSignalBarAt(int mouseX, int mouseY) {
+        int panelX = leftPos + OUTPUT_PIN_LEFT;
+        int panelY = topPos + PIN_TOP;
+        for (Direction direction : Direction.values()) {
+            if (draftFaceConfig.mode(direction) != FaceMode.OUTPUT) {
+                continue;
+            }
+            int rowY = panelY + direction.ordinal() * (PIN_ROW_HEIGHT + PIN_ROW_GAP);
+            int barX = outputSignalBarX(panelX);
+            int barY = rowY + 3;
+            if (mouseX >= barX && mouseX < barX + SIGNAL_DEBUG_BAR_WIDTH && mouseY >= barY && mouseY < barY + SIGNAL_DEBUG_BAR_HEIGHT + 2) {
+                return Optional.of(direction);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * 根据鼠标位置更新调试输入信号。
+     *
+     * @param direction 正在调整的输入方向。
+     * @param mouseX 鼠标 X 坐标。
+     */
+    private void updateDebugInputSignal(Direction direction, int mouseX) {
+        int barX = inputSignalBarX(leftPos + INPUT_PIN_LEFT);
+        int raw = Math.round((mouseX - barX) * 15.0F / Math.max(1, SIGNAL_DEBUG_BAR_WIDTH - 1));
+        debugInputSignals.put(direction, Mth.clamp(raw, 0, 15));
+    }
+
+    /**
+     * 获取左侧输入面板内强度条 X 坐标。
+     *
+     * @param panelX 输入面板左上角 X 坐标。
+     * @return 强度条左上角 X 坐标。
+     */
+    private static int inputSignalBarX(int panelX) {
+        return panelX + 16;
+    }
+
+    /**
+     * 获取右侧输出面板内强度条 X 坐标。
+     *
+     * @param panelX 输出面板左上角 X 坐标。
+     * @return 强度条左上角 X 坐标。
+     */
+    private static int outputSignalBarX(int panelX) {
+        return panelX + 22;
+    }
+
+    /**
+     * 获取左侧输入面板连接点 X 坐标。
+     *
+     * @param panelX 输入面板左上角 X 坐标。
+     * @return 连接点左上角 X 坐标。
+     */
+    private static int inputPinNodeX(int panelX) {
+        return panelX + 42;
+    }
+
+    /**
+     * 获取右侧输出面板连接点 X 坐标。
+     *
+     * @param panelX 输出面板左上角 X 坐标。
+     * @return 连接点左上角 X 坐标。
+     */
+    private static int outputPinNodeX(int panelX) {
+        return panelX + 4;
+    }
+
+    /**
+     * 打开 MAP 参数编辑弹层。
+     *
+     * <p>弹层直接读取 LogicElement.params 中的持久化字符串，保存时再写回新的不可变 LogicElement。
+     * 当前 v0.1.0 不引入复杂表格控件，映射表仍使用底层定义支持的紧凑字符串格式。</p>
+     *
+     * @param element 被双击的 MAP 元件。
+     */
+    private void openMapEditor(LogicElement element) {
+        closeMapEditor();
+        editingMapElementId = element.id();
+        int x = mapEditorX();
+        int y = mapEditorY();
+        mapInputCountBox = new EditBox(font, x + 72, y + 20, 32, 12, Component.translatable("screen.chipforge.chip.map_input_count"));
+        mapInputCountBox.setMaxLength(2);
+        mapInputCountBox.setValue(element.params().getOrDefault(MapElementDefinition.INPUT_COUNT, Integer.toString(MapElementDefinition.DEFAULT_INPUT_COUNT)));
+        mapOutputCountBox = new EditBox(font, x + 72, y + 36, 32, 12, Component.translatable("screen.chipforge.chip.map_output_count"));
+        mapOutputCountBox.setMaxLength(2);
+        mapOutputCountBox.setValue(element.params().getOrDefault(MapElementDefinition.OUTPUT_COUNT, Integer.toString(MapElementDefinition.DEFAULT_OUTPUT_COUNT)));
+        mapTableBox = new EditBox(font, x + 46, y + 52, 126, 12, Component.translatable("screen.chipforge.chip.map_table"));
+        mapTableBox.setMaxLength(512);
+        mapTableBox.setValue(element.params().getOrDefault(MapElementDefinition.TABLE, ""));
+        mapSaveButton = new CompactTextButton(x + 50, y + 72, 48, 14, Component.translatable("button.chipforge.chip.map_save"), ignored -> saveMapEditor());
+        mapCancelButton = new CompactTextButton(x + 104, y + 72, 48, 14, Component.translatable("button.chipforge.chip.map_cancel"), ignored -> closeMapEditor());
+        addRenderableWidget(mapInputCountBox);
+        addRenderableWidget(mapOutputCountBox);
+        addRenderableWidget(mapTableBox);
+        addRenderableWidget(mapSaveButton);
+        addRenderableWidget(mapCancelButton);
+        setInitialFocus(mapInputCountBox);
+    }
+
+    /**
+     * 保存 MAP 参数编辑结果。
+     *
+     * <p>端口数量变化会改变有效端口集合。为了避免旧连线引用不存在的端口，保存 MAP 参数时移除该元件上的全部关联连线，
+     * 玩家可以随后按新的端口重新连线。</p>
+     */
+    private void saveMapEditor() {
+        if (editingMapElementId == null || mapInputCountBox == null || mapOutputCountBox == null || mapTableBox == null) {
+            closeMapEditor();
+            return;
+        }
+        Optional<LogicElement> editedElement = elementById(editingMapElementId);
+        if (editedElement.isEmpty()) {
+            closeMapEditor();
+            return;
+        }
+        HashMap<String, String> params = new HashMap<>();
+        params.put(MapElementDefinition.INPUT_COUNT, mapInputCountBox.getValue().trim());
+        params.put(MapElementDefinition.OUTPUT_COUNT, mapOutputCountBox.getValue().trim());
+        params.put(MapElementDefinition.TABLE, mapTableBox.getValue().trim());
+        pushUndoSnapshot();
+        ArrayList<LogicElement> changedElements = new ArrayList<>(draftGraph.elements().size());
+        for (LogicElement element : draftGraph.elements()) {
+            if (element.id().equals(editingMapElementId)) {
+                changedElements.add(new LogicElement(element.id(), element.type(), element.x(), element.y(), params));
+            } else {
+                changedElements.add(element);
+            }
+        }
+        ArrayList<Wire> changedWires = new ArrayList<>();
+        for (Wire wire : draftGraph.wires()) {
+            if (!wire.from().ownerId().equals(editingMapElementId) && !wire.to().ownerId().equals(editingMapElementId)) {
+                changedWires.add(wire);
+            }
+        }
+        setDraftGraph(new LogicGraph(draftGraph.schemaVersion(), changedElements, changedWires));
+        selectedElementId = editingMapElementId;
+        selectedElementIds.clear();
+        selectedElementIds.add(editingMapElementId);
+        closeMapEditor();
+    }
+
+    /**
+     * 绘制 MAP 参数弹层背景。
+     *
+     * @param graphics GUI 绘制上下文。
+     */
+    private void renderMapEditorBackground(GuiGraphics graphics) {
+        if (!isMapEditorOpen()) {
+            return;
+        }
+        int x = mapEditorX();
+        int y = mapEditorY();
+        graphics.fill(x, y, x + MAP_EDITOR_WIDTH, y + MAP_EDITOR_HEIGHT, MAP_EDITOR_BACKGROUND_COLOR);
+        graphics.renderOutline(x, y, MAP_EDITOR_WIDTH, MAP_EDITOR_HEIGHT, BORDER_COLOR);
+    }
+
+    /**
+     * 绘制 MAP 参数弹层标签。
+     *
+     * @param graphics GUI 绘制上下文。
+     */
+    private void renderMapEditorLabels(GuiGraphics graphics) {
+        if (!isMapEditorOpen()) {
+            return;
+        }
+        int x = mapEditorX() - leftPos;
+        int y = mapEditorY() - topPos;
+        drawScaledString(graphics, Component.translatable("screen.chipforge.chip.map_editor"), x + 8, y + 7, TEXT_COLOR, LABEL_TEXT_SCALE);
+        drawScaledString(graphics, Component.translatable("screen.chipforge.chip.map_input_count"), x + 8, y + 23, MUTED_TEXT_COLOR, LABEL_TEXT_SCALE);
+        drawScaledString(graphics, Component.translatable("screen.chipforge.chip.map_output_count"), x + 8, y + 39, MUTED_TEXT_COLOR, LABEL_TEXT_SCALE);
+        drawScaledString(graphics, Component.translatable("screen.chipforge.chip.map_table"), x + 8, y + 55, MUTED_TEXT_COLOR, LABEL_TEXT_SCALE);
+    }
+
+    /**
+     * 判断 MAP 参数弹层是否处于打开状态。
+     *
+     * @return 打开时返回 true。
+     */
+    private boolean isMapEditorOpen() {
+        return editingMapElementId != null;
+    }
+
+    /**
+     * 获取 MAP 参数弹层左上角 X 坐标。
+     *
+     * @return 屏幕 X 坐标。
+     */
+    private int mapEditorX() {
+        return leftPos + CANVAS_LEFT - 28;
+    }
+
+    /**
+     * 获取 MAP 参数弹层左上角 Y 坐标。
+     *
+     * @return 屏幕 Y 坐标。
+     */
+    private int mapEditorY() {
+        return topPos + CANVAS_TOP + 16;
+    }
+
+    /**
+     * 判断鼠标是否位于 MAP 参数弹层内。
+     *
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     * @return 位于弹层内时返回 true。
+     */
+    private boolean isInsideMapEditor(int mouseX, int mouseY) {
+        int x = mapEditorX();
+        int y = mapEditorY();
+        return mouseX >= x && mouseX < x + MAP_EDITOR_WIDTH && mouseY >= y && mouseY < y + MAP_EDITOR_HEIGHT;
+    }
+
+    /**
+     * 渲染端口悬浮提示。
+     *
+     * @param graphics GUI 绘制上下文。
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     */
+    private void renderCanvasPortTooltips(GuiGraphics graphics, int mouseX, int mouseY) {
+        Optional<PortHit> hit = portAt(mouseX, mouseY);
+        if (hit.isEmpty()) {
+            return;
+        }
+        setSmallTooltip(Component.translatable(
+                "screen.chipforge.chip.port_tooltip",
+                portOwnerDisplayName(hit.get()),
+                portDisplayName(hit.get()),
+                Component.translatable("chipforge.logic.port_direction." + hit.get().direction().name().toLowerCase())
+        ), mouseX, mouseY);
+    }
+
+    /**
+     * 渲染连线悬浮提示。
+     *
+     * @param graphics GUI 绘制上下文。
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     */
+    private void renderWireTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
+        if (hoveredWireId == null || portAt(mouseX, mouseY).isPresent()) {
+            return;
+        }
+        setSmallTooltip(Component.translatable("screen.chipforge.chip.wire_tooltip"), mouseX, mouseY);
+    }
+
+    /**
+     * 设置本帧的小号悬浮提示。
+     *
+     * @param text 提示内容。
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     */
+    private void setSmallTooltip(Component text, int mouseX, int mouseY) {
+        if (smallTooltipText != null) {
+            return;
+        }
+        smallTooltipText = text;
+        smallTooltipMouseX = mouseX;
+        smallTooltipMouseY = mouseY;
+    }
+
+    /**
+     * 绘制小号悬浮提示。
+     *
+     * <p>该提示不使用原版 Tooltip 渲染，目的是降低字号并减少对画布连线区域的遮挡。</p>
+     *
+     * @param graphics GUI 绘制上下文。
+     */
+    private void renderSmallTooltip(GuiGraphics graphics) {
+        if (smallTooltipText == null) {
+            return;
+        }
+        int tooltipWidth = Math.round(font.width(smallTooltipText) * SMALL_TOOLTIP_SCALE) + 6;
+        int tooltipHeight = Math.round(font.lineHeight * SMALL_TOOLTIP_SCALE) + 5;
+        int x = Math.min(width - tooltipWidth - 4, smallTooltipMouseX + 8);
+        int y = Math.min(height - tooltipHeight - 4, smallTooltipMouseY + 10);
+        graphics.fill(x, y, x + tooltipWidth, y + tooltipHeight, 0xEE15171A);
+        graphics.renderOutline(x, y, tooltipWidth, tooltipHeight, BORDER_COLOR);
+        drawScaledString(graphics, smallTooltipText, x + 3, y + 3, TEXT_COLOR, SMALL_TOOLTIP_SCALE);
+    }
+
+    /**
+     * 获取端口所属对象的可读名称。
+     *
+     * <p>GUI 不展示内部 UUID，因为 UUID 只服务于持久化引用。玩家只需要知道端口属于哪个元件或哪个物理面。</p>
+     *
+     * @param hit 端口命中结果。
+     * @return 可读名称组件。
+     */
+    private Component portOwnerDisplayName(PortHit hit) {
+        Optional<Direction> externalDirection = PortRefs.externalPinDirection(hit.ref().ownerId());
+        if (externalDirection.isPresent()) {
+            return Component.translatable("screen.chipforge.chip.external_pin_owner", Component.translatable("chipforge.chip.face." + externalDirection.get().getName()));
+        }
+        return elementById(hit.ref().ownerId())
+                .map(element -> Component.translatable("chipforge.logic.element." + element.type().serializedName()))
+                .orElseGet(() -> Component.translatable("screen.chipforge.chip.unknown_port_owner"));
+    }
+
+    /**
+     * 获取端口自身的可读名称。
+     *
+     * @param hit 端口命中结果。
+     * @return 可读端口名称组件。
+     */
+    private Component portDisplayName(PortHit hit) {
+        if (hit.external()) {
+            return Component.translatable("screen.chipforge.chip.external_pin_port");
+        }
+        String portId = hit.ref().portId();
+        if (portId.startsWith("in")) {
+            return Component.translatable("screen.chipforge.chip.input_port_index", portIndexLabel(portId));
+        }
+        if (portId.startsWith("out")) {
+            return Component.translatable("screen.chipforge.chip.output_port_index", portIndexLabel(portId));
+        }
+        return Component.literal(portId);
+    }
+
+    /**
+     * 将端口 ID 尾部数字转换为从 1 开始的显示序号。
+     *
+     * @param portId 端口 ID，例如 in0、out1 或 out。
+     * @return 展示序号，无法解析时返回端口原文。
+     */
+    private static String portIndexLabel(String portId) {
+        String digits = portId.replaceAll("\\D+", "");
+        if (digits.isBlank()) {
+            return "1";
+        }
+        try {
+            return Integer.toString(Integer.parseInt(digits) + 1);
+        } catch (NumberFormatException ignored) {
+            return portId;
+        }
+    }
+
+    /**
+     * 判断当前是否有文本输入框获得焦点。
+     *
+     * @return 任意输入框聚焦时返回 true。
+     */
+    private boolean isEditBoxFocused() {
+        return nameEditBox != null && nameEditBox.isFocused()
+                || mapInputCountBox != null && mapInputCountBox.isFocused()
+                || mapOutputCountBox != null && mapOutputCountBox.isFocused()
+                || mapTableBox != null && mapTableBox.isFocused();
+    }
+
+    /**
+     * 写入新的草稿逻辑图并刷新派生 UI 状态。
+     *
+     * @param graph 新的草稿图。
+     */
+    private void setDraftGraph(LogicGraph graph) {
+        draftGraph = graph;
+        selectedElementIds.removeIf(elementId -> elementById(elementId).isEmpty());
+        if (selectedElementId != null && elementById(selectedElementId).isEmpty()) {
+            selectedElementId = null;
+        }
+        if (selectedWireId != null && draftGraph.wires().stream().noneMatch(wire -> wire.id().equals(selectedWireId))) {
+            selectedWireId = null;
+        }
+        refreshCureButton();
+    }
+
+    /**
+     * 在图变更前压入撤销快照。
+     */
+    private void pushUndoSnapshot() {
+        if (undoStack.peekLast() != null && undoStack.peekLast().equals(draftGraph)) {
+            return;
+        }
+        undoStack.addLast(draftGraph);
+        while (undoStack.size() > MAX_HISTORY_SIZE) {
+            undoStack.removeFirst();
+        }
+        redoStack.clear();
+    }
+
+    /**
+     * 撤销最近一次逻辑图编辑。
+     */
+    private void undoGraphEdit() {
+        if (undoStack.isEmpty()) {
+            return;
+        }
+        redoStack.addLast(draftGraph);
+        setDraftGraph(undoStack.removeLast());
+        draggingElementId = null;
+        draggingWireStart = null;
+        selectingElements = false;
+        closeMapEditor();
+    }
+
+    /**
+     * 重做最近一次撤销的逻辑图编辑。
+     */
+    private void redoGraphEdit() {
+        if (redoStack.isEmpty()) {
+            return;
+        }
+        undoStack.addLast(draftGraph);
+        while (undoStack.size() > MAX_HISTORY_SIZE) {
+            undoStack.removeFirst();
+        }
+        setDraftGraph(redoStack.removeLast());
+        draggingElementId = null;
+        draggingWireStart = null;
+        selectingElements = false;
+        closeMapEditor();
     }
 
     /**
@@ -1119,12 +2302,37 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * @param mouseY 鼠标 Y 坐标。
      */
     private void renderPinTooltips(GuiGraphics graphics, int mouseX, int mouseY) {
+        if (portAt(mouseX, mouseY).isPresent()) {
+            return;
+        }
+        Optional<Direction> inputSignalBar = inputSignalBarAt(mouseX, mouseY);
+        if (inputSignalBar.isPresent()) {
+            Direction direction = inputSignalBar.get();
+            setSmallTooltip(Component.translatable(
+                    "screen.chipforge.chip.input_signal_debug_tooltip",
+                    Component.translatable("chipforge.chip.face." + direction.getName()),
+                    Component.translatable("chipforge.chip.face_mode." + draftFaceConfig.mode(direction).serializedName()),
+                    debugInputSignal(direction)
+            ), mouseX, mouseY);
+            return;
+        }
+        Optional<Direction> outputSignalBar = outputSignalBarAt(mouseX, mouseY);
+        if (outputSignalBar.isPresent()) {
+            Direction direction = outputSignalBar.get();
+            setSmallTooltip(Component.translatable(
+                    "screen.chipforge.chip.output_signal_debug_tooltip",
+                    Component.translatable("chipforge.chip.face." + direction.getName()),
+                    Component.translatable("chipforge.chip.face_mode." + draftFaceConfig.mode(direction).serializedName()),
+                    debugOutputSignal(direction)
+            ), mouseX, mouseY);
+            return;
+        }
         Optional<PinHover> hover = pinAt(mouseX, mouseY);
         if (hover.isEmpty()) {
             return;
         }
         PinHover pinHover = hover.get();
-        graphics.setTooltipForNextFrame(font, Component.translatable(
+        setSmallTooltip(Component.translatable(
                 pinHover.inputPanel() ? "screen.chipforge.chip.input_pin_tooltip" : "screen.chipforge.chip.output_pin_tooltip",
                 Component.translatable("chipforge.chip.face." + pinHover.direction().getName()),
                 Component.translatable("chipforge.chip.face_mode." + draftFaceConfig.mode(pinHover.direction()).serializedName())
@@ -1144,6 +2352,31 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
             return inputHover;
         }
         return pinAt(mouseX, mouseY, OUTPUT_PIN_LEFT, false);
+    }
+
+    /**
+     * 命中测试输入/输出面板中的针脚小方块。
+     *
+     * <p>只有小方块区域会触发输入/输出/禁用切换，方向字母、强度条和数字都不会再改变面配置。</p>
+     *
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     * @return 命中的针脚节点。
+     */
+    private Optional<PinHover> pinNodeAt(int mouseX, int mouseY) {
+        for (boolean inputPanel : new boolean[]{true, false}) {
+            int panelX = leftPos + (inputPanel ? INPUT_PIN_LEFT : OUTPUT_PIN_LEFT);
+            int panelY = topPos + PIN_TOP;
+            for (Direction direction : Direction.values()) {
+                int rowY = panelY + direction.ordinal() * (PIN_ROW_HEIGHT + PIN_ROW_GAP);
+                int nodeX = inputPanel ? inputPinNodeX(panelX) : outputPinNodeX(panelX);
+                int nodeY = rowY + 3;
+                if (mouseX >= nodeX && mouseX < nodeX + PIN_NODE_SIZE && mouseY >= nodeY && mouseY < nodeY + PIN_NODE_SIZE) {
+                    return Optional.of(new PinHover(direction, inputPanel));
+                }
+            }
+        }
+        return Optional.empty();
     }
 
     /**
@@ -1169,6 +2402,647 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         }
         return Optional.of(new PinHover(Direction.values()[index], inputPanel));
     }
+
+    /**
+     * 绘制当前逻辑图中的全部连线。
+     *
+     * <p>连线使用由起点、水平中点和终点组成的直角折线，命中测试也复用同一套路径计算。
+     * 这样后续如果替换为曲线或贝塞尔线，只需要同时替换这组路径方法。</p>
+     *
+     * @param graphics GUI 绘制上下文。
+     */
+    private void renderCanvasWires(GuiGraphics graphics) {
+        for (Wire wire : draftGraph.wires()) {
+            Optional<PortPoint> from = portScreenPosition(wire.from());
+            Optional<PortPoint> to = portScreenPosition(wire.to());
+            if (from.isEmpty() || to.isEmpty()) {
+                continue;
+            }
+            int color = Objects.equals(wire.id(), selectedWireId) || Objects.equals(wire.id(), hoveredWireId) ? WIRE_HIGHLIGHT_COLOR : WIRE_COLOR;
+            drawWirePath(graphics, from.get().x(), from.get().y(), to.get().x(), to.get().y(), color);
+        }
+    }
+
+    /**
+     * 绘制正在创建的临时连线。
+     *
+     * <p>预览线从起始端口中心连接到当前鼠标位置，不会修改 draftGraph；只有释放到合法目标端口后才会生成 Wire。</p>
+     *
+     * @param graphics GUI 绘制上下文。
+     */
+    private void renderWireDragPreview(GuiGraphics graphics) {
+        if (draggingWireStart == null || !wireDragMoved) {
+            return;
+        }
+        portScreenPosition(draggingWireStart.ref()).ifPresent(start ->
+                drawWirePath(graphics, start.x(), start.y(), draggingWireMouseX, draggingWireMouseY, WIRE_PREVIEW_COLOR)
+        );
+    }
+
+    /**
+     * 绘制所有可连线端口节点。
+     *
+     * <p>元件输入端显示在左侧，元件输出端显示在右侧。物理引脚节点已经由引脚面板绘制，
+     * 这里只补内部元件端口，避免玩家不知道从哪里开始拖线。</p>
+     *
+     * @param graphics GUI 绘制上下文。
+     */
+    private void renderCanvasElementPorts(GuiGraphics graphics) {
+        for (LogicElement element : draftGraph.elements()) {
+            renderElementPorts(graphics, element, ElementDefinitions.get(element.type()).inputPorts(element.params()), PortDirection.INPUT);
+            renderElementPorts(graphics, element, ElementDefinitions.get(element.type()).outputPorts(element.params()), PortDirection.OUTPUT);
+        }
+    }
+
+    /**
+     * 绘制单个元件某一方向的端口列表。
+     *
+     * @param graphics GUI 绘制上下文。
+     * @param element 元件实例。
+     * @param ports 端口规格列表。
+     * @param direction 端口方向。
+     */
+    private void renderElementPorts(GuiGraphics graphics, LogicElement element, List<PortSpec> ports, PortDirection direction) {
+        for (int index = 0; index < ports.size(); index++) {
+            PortRef ref = new PortRef(element.id(), ports.get(index).id());
+            Optional<PortPoint> point = elementPortScreenPosition(element, direction, index, ports.size());
+            if (point.isEmpty()) {
+                continue;
+            }
+            boolean highlighted = portAt(point.get().x(), point.get().y())
+                    .map(hit -> hit.ref().equals(ref))
+                    .orElse(false);
+            int color = direction == PortDirection.INPUT ? ELEMENT_INPUT_PORT_COLOR : ELEMENT_OUTPUT_PORT_COLOR;
+            int lineStartX = direction == PortDirection.INPUT ? point.get().x() - 4 : point.get().x();
+            int lineEndX = direction == PortDirection.INPUT ? point.get().x() : point.get().x() + 4;
+            graphics.fill(lineStartX, point.get().y(), lineEndX + 1, point.get().y() + 1, highlighted ? WIRE_HIGHLIGHT_COLOR : color);
+        }
+    }
+
+    /**
+     * 绘制一条直角连线路径。
+     *
+     * @param graphics GUI 绘制上下文。
+     * @param fromX 起点 X 坐标。
+     * @param fromY 起点 Y 坐标。
+     * @param toX 终点 X 坐标。
+     * @param toY 终点 Y 坐标。
+     * @param color ARGB 颜色。
+     */
+    private static void drawWirePath(GuiGraphics graphics, int fromX, int fromY, int toX, int toY, int color) {
+        int midX = (fromX + toX) / 2;
+        drawSegment(graphics, fromX, fromY, midX, fromY, color);
+        drawSegment(graphics, midX, fromY, midX, toY, color);
+        drawSegment(graphics, midX, toY, toX, toY, color);
+    }
+
+    /**
+     * 绘制一段水平或垂直线段。
+     *
+     * @param graphics GUI 绘制上下文。
+     * @param fromX 起点 X 坐标。
+     * @param fromY 起点 Y 坐标。
+     * @param toX 终点 X 坐标。
+     * @param toY 终点 Y 坐标。
+     * @param color ARGB 颜色。
+     */
+    private static void drawSegment(GuiGraphics graphics, int fromX, int fromY, int toX, int toY, int color) {
+        int minX = Math.min(fromX, toX);
+        int maxX = Math.max(fromX, toX);
+        int minY = Math.min(fromY, toY);
+        int maxY = Math.max(fromY, toY);
+        graphics.fill(minX, minY, Math.max(minX + 1, maxX + 1), Math.max(minY + 1, maxY + 1), color);
+    }
+
+    /**
+     * 命中测试当前鼠标下的可连线端口。
+     *
+     * <p>先检测外部引脚节点，再检测内部元件端口。外部输入面被视为逻辑输出端口，
+     * 外部输出面被视为逻辑输入端口，这与执行器的端口方向模型保持一致。</p>
+     *
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     * @return 命中的端口；没有命中时返回空。
+     */
+    private Optional<PortHit> portAt(int mouseX, int mouseY) {
+        if (!isDraftEditingReady()) {
+            return Optional.empty();
+        }
+        Optional<PortHit> external = externalPortAt(mouseX, mouseY);
+        if (external.isPresent()) {
+            return external;
+        }
+        return internalPortAt(mouseX, mouseY);
+    }
+
+    /**
+     * 命中测试画布内部元件端口。
+     *
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     * @return 命中的内部端口。
+     */
+    private Optional<PortHit> internalPortAt(int mouseX, int mouseY) {
+        if (draftGraph == null) {
+            return Optional.empty();
+        }
+        for (LogicElement element : draftGraph.elements()) {
+            ElementDefinition definition = ElementDefinitions.get(element.type());
+            Optional<PortHit> input = elementPortAt(mouseX, mouseY, element, definition.inputPorts(element.params()), PortDirection.INPUT);
+            if (input.isPresent()) {
+                return input;
+            }
+            Optional<PortHit> output = elementPortAt(mouseX, mouseY, element, definition.outputPorts(element.params()), PortDirection.OUTPUT);
+            if (output.isPresent()) {
+                return output;
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * 将处于启用状态的外部针脚节点转换为连线端口。
+     *
+     * @param pinHover 被按下的针脚节点。
+     * @return 该节点当前可连线时返回端口命中结果。
+     */
+    private Optional<PortHit> activeExternalPortHit(PinHover pinHover) {
+        FaceMode mode = draftFaceConfig.mode(pinHover.direction());
+        if (pinHover.inputPanel() && mode == FaceMode.INPUT) {
+            return Optional.of(new PortHit(PortRefs.externalPin(pinHover.direction()), PortDirection.OUTPUT, true));
+        }
+        if (!pinHover.inputPanel() && mode == FaceMode.OUTPUT) {
+            return Optional.of(new PortHit(PortRefs.externalPin(pinHover.direction()), PortDirection.INPUT, true));
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * 命中测试外部引脚端口。
+     *
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     * @return 命中的外部端口。
+     */
+    private Optional<PortHit> externalPortAt(int mouseX, int mouseY) {
+        if (draftFaceConfig == null) {
+            return Optional.empty();
+        }
+        for (Direction direction : Direction.values()) {
+            FaceMode mode = draftFaceConfig.mode(direction);
+            if (mode == FaceMode.INPUT) {
+                Optional<PortPoint> point = externalPinScreenPosition(direction, true);
+                if (point.isPresent() && isNear(mouseX, mouseY, point.get().x(), point.get().y(), PORT_HIT_RADIUS)) {
+                    return Optional.of(new PortHit(PortRefs.externalPin(direction), PortDirection.OUTPUT, true));
+                }
+            }
+            if (mode == FaceMode.OUTPUT) {
+                Optional<PortPoint> point = externalPinScreenPosition(direction, false);
+                if (point.isPresent() && isNear(mouseX, mouseY, point.get().x(), point.get().y(), PORT_HIT_RADIUS)) {
+                    return Optional.of(new PortHit(PortRefs.externalPin(direction), PortDirection.INPUT, true));
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * 命中测试单个元件的端口列表。
+     *
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     * @param element 元件实例。
+     * @param ports 端口列表。
+     * @param direction 端口方向。
+     * @return 命中的端口。
+     */
+    private Optional<PortHit> elementPortAt(int mouseX, int mouseY, LogicElement element, List<PortSpec> ports, PortDirection direction) {
+        for (int index = 0; index < ports.size(); index++) {
+            Optional<PortPoint> point = elementPortScreenPosition(element, direction, index, ports.size());
+            Optional<ElementBounds> bounds = elementScreenBounds(element);
+            if (point.isPresent() && bounds.isPresent() && isInsidePortHitBand(mouseX, mouseY, point.get(), bounds.get(), direction, index, ports.size())) {
+                return Optional.of(new PortHit(new PortRef(element.id(), ports.get(index).id()), direction, false));
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * 判断鼠标是否命中元件侧边的端口区域。
+     *
+     * <p>命中区域按端口数量切分为多个纵向带。这样双输入门在默认缩放下也能稳定区分 in0 和 in1；
+     * 圆点附近额外保留半径命中，方便玩家在放大后直接点小节点。</p>
+     *
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     * @param point 端口节点中心。
+     * @param bounds 元件屏幕矩形。
+     * @param direction 端口方向。
+     * @param index 端口序号。
+     * @param total 同方向端口总数。
+     * @return 命中该端口时返回 true。
+     */
+    private static boolean isInsidePortHitBand(int mouseX, int mouseY, PortPoint point, ElementBounds bounds, PortDirection direction, int index, int total) {
+        int bandTop = bounds.top() + Math.round(index * bounds.height() / (float) total);
+        int bandBottom = bounds.top() + Math.round((index + 1) * bounds.height() / (float) total);
+        int bandLeft = direction == PortDirection.INPUT ? bounds.left() - PORT_HIT_BAND_WIDTH : bounds.right() - 1;
+        int bandRight = direction == PortDirection.INPUT ? bounds.left() + PORT_HIT_BAND_WIDTH : bounds.right() + PORT_HIT_BAND_WIDTH;
+        boolean inSplitBand = mouseX >= bandLeft && mouseX <= bandRight && mouseY >= bandTop && mouseY < bandBottom;
+        if (inSplitBand) {
+            return true;
+        }
+        return total == 1 && isNear(mouseX, mouseY, point.x(), point.y(), PORT_HIT_RADIUS);
+    }
+
+    /**
+     * 获取端口引用当前的屏幕中心点。
+     *
+     * @param portRef 端口引用。
+     * @return 端口可见时返回屏幕点；元件或端口不可见时返回空。
+     */
+    private Optional<PortPoint> portScreenPosition(PortRef portRef) {
+        if (portRef.isExternalPin()) {
+            Optional<Direction> direction = PortRefs.externalPinDirection(portRef.ownerId());
+            if (direction.isEmpty()) {
+                return Optional.empty();
+            }
+            FaceMode mode = draftFaceConfig.mode(direction.get());
+            if (mode == FaceMode.INPUT) {
+                return externalPinScreenPosition(direction.get(), true);
+            }
+            if (mode == FaceMode.OUTPUT) {
+                return externalPinScreenPosition(direction.get(), false);
+            }
+            return Optional.empty();
+        }
+        Optional<LogicElement> element = elementById(portRef.ownerId());
+        if (element.isEmpty()) {
+            return Optional.empty();
+        }
+        ElementDefinition definition = ElementDefinitions.get(element.get().type());
+        Optional<Integer> inputIndex = portIndex(definition.inputPorts(element.get().params()), portRef.portId());
+        if (inputIndex.isPresent()) {
+            return elementPortScreenPosition(element.get(), PortDirection.INPUT, inputIndex.get(), definition.inputPorts(element.get().params()).size());
+        }
+        Optional<Integer> outputIndex = portIndex(definition.outputPorts(element.get().params()), portRef.portId());
+        if (outputIndex.isPresent()) {
+            return elementPortScreenPosition(element.get(), PortDirection.OUTPUT, outputIndex.get(), definition.outputPorts(element.get().params()).size());
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * 获取外部引脚节点屏幕中心点。
+     *
+     * @param direction 物理面方向。
+     * @param inputPanel true 表示左侧输入面板，false 表示右侧输出面板。
+     * @return 屏幕中心点。
+     */
+    private Optional<PortPoint> externalPinScreenPosition(Direction direction, boolean inputPanel) {
+        int index = direction.ordinal();
+        int x = leftPos + (inputPanel ? INPUT_PIN_LEFT : OUTPUT_PIN_LEFT);
+        int y = topPos + PIN_TOP + index * (PIN_ROW_HEIGHT + PIN_ROW_GAP);
+        int nodeX = inputPanel ? inputPinNodeX(x) : outputPinNodeX(x);
+        return Optional.of(new PortPoint(nodeX + PIN_NODE_SIZE / 2, y + 3 + PIN_NODE_SIZE / 2));
+    }
+
+    /**
+     * 获取元件端口节点屏幕中心点。
+     *
+     * @param element 元件实例。
+     * @param direction 端口方向。
+     * @param index 端口序号。
+     * @param total 同方向端口总数。
+     * @return 端口可见时返回屏幕中心点。
+     */
+    private Optional<PortPoint> elementPortScreenPosition(LogicElement element, PortDirection direction, int index, int total) {
+        int cellSize = currentCanvasCellSize();
+        if (!isVisibleCanvasCoordinate(element.x(), canvasOriginX, cellSize) || !isVisibleCanvasCoordinate(element.y(), canvasOriginY, cellSize)) {
+            return Optional.empty();
+        }
+        int padding = canvasElementPadding(cellSize);
+        int elementX = leftPos + CANVAS_LEFT + toViewportCoordinate(element.x(), canvasOriginX) * cellSize + padding;
+        int elementY = topPos + CANVAS_TOP + toViewportCoordinate(element.y(), canvasOriginY) * cellSize + padding;
+        int elementSize = Math.max(2, cellSize - padding * 2);
+        int x = direction == PortDirection.INPUT ? elementX : elementX + elementSize;
+        int available = Math.max(1, elementSize - 2);
+        int y = elementY + 1 + Math.round((index + 1) * available / (float) (total + 1));
+        return Optional.of(new PortPoint(x, y));
+    }
+
+    /**
+     * 查找端口 ID 在端口列表中的序号。
+     *
+     * @param ports 端口列表。
+     * @param portId 端口 ID。
+     * @return 找到时返回序号。
+     */
+    private static Optional<Integer> portIndex(List<PortSpec> ports, String portId) {
+        for (int index = 0; index < ports.size(); index++) {
+            if (ports.get(index).id().equals(portId)) {
+                return Optional.of(index);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * 判断鼠标是否位于指定点的命中半径内。
+     *
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     * @param pointX 目标点 X 坐标。
+     * @param pointY 目标点 Y 坐标。
+     * @param radius 命中半径。
+     * @return 鼠标到目标点的矩形距离不超过半径时返回 true。
+     */
+    private static boolean isNear(int mouseX, int mouseY, int pointX, int pointY, int radius) {
+        return Math.abs(mouseX - pointX) <= radius && Math.abs(mouseY - pointY) <= radius;
+    }
+
+    /**
+     * 完成端口拖拽并尝试创建连线。
+     *
+     * <p>释放到合法的另一端口时才会写入 Wire。若玩家从输入端开始拖拽，本方法会反向归一化为 output -> input。</p>
+     *
+     * @param mouseX 释放时鼠标 X 坐标。
+     * @param mouseY 释放时鼠标 Y 坐标。
+     */
+    private void finishWireDrag(int mouseX, int mouseY) {
+        Optional<PortHit> target = portAt(mouseX, mouseY);
+        if (target.isEmpty() || draggingWireStart == null || target.get().ref().equals(draggingWireStart.ref())) {
+            return;
+        }
+        PortHit first = draggingWireStart;
+        PortHit second = target.get();
+        PortRef from;
+        PortRef to;
+        if (first.direction() == PortDirection.OUTPUT && second.direction() == PortDirection.INPUT) {
+            from = first.ref();
+            to = second.ref();
+        } else if (first.direction() == PortDirection.INPUT && second.direction() == PortDirection.OUTPUT) {
+            from = second.ref();
+            to = first.ref();
+        } else {
+            return;
+        }
+        if (hasIncomingWire(to) || hasDuplicateWire(from, to)) {
+            return;
+        }
+        pushUndoSnapshot();
+        Wire wire = new Wire("wire-" + UUID.randomUUID(), from, to);
+        ArrayList<Wire> changedWires = new ArrayList<>(draftGraph.wires());
+        changedWires.add(wire);
+        setDraftGraph(new LogicGraph(draftGraph.schemaVersion(), draftGraph.elements(), changedWires));
+        selectedWireId = wire.id();
+        selectedElementId = null;
+        selectedElementIds.clear();
+    }
+
+    /**
+     * 判断指定输入端口是否已经被连线驱动。
+     *
+     * @param to 输入端口引用。
+     * @return 已存在入线时返回 true。
+     */
+    private boolean hasIncomingWire(PortRef to) {
+        return draftGraph.wires().stream().anyMatch(wire -> wire.to().equals(to));
+    }
+
+    /**
+     * 判断是否已经存在完全相同的连线。
+     *
+     * @param from 输出端口。
+     * @param to 输入端口。
+     * @return 已存在时返回 true。
+     */
+    private boolean hasDuplicateWire(PortRef from, PortRef to) {
+        return draftGraph.wires().stream().anyMatch(wire -> wire.from().equals(from) && wire.to().equals(to));
+    }
+
+    /**
+     * 根据鼠标位置命中测试连线。
+     *
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     * @return 命中的连线；多条重叠时返回列表后面的连线。
+     */
+    private Optional<Wire> wireAt(int mouseX, int mouseY) {
+        if (draftGraph == null) {
+            return Optional.empty();
+        }
+        for (int index = draftGraph.wires().size() - 1; index >= 0; index--) {
+            Wire wire = draftGraph.wires().get(index);
+            Optional<PortPoint> from = portScreenPosition(wire.from());
+            Optional<PortPoint> to = portScreenPosition(wire.to());
+            if (from.isPresent() && to.isPresent() && isNearWirePath(mouseX, mouseY, from.get(), to.get())) {
+                return Optional.of(wire);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * 判断鼠标是否接近一条直角连线路径。
+     *
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     * @param from 起点。
+     * @param to 终点。
+     * @return 接近任一线段时返回 true。
+     */
+    private static boolean isNearWirePath(int mouseX, int mouseY, PortPoint from, PortPoint to) {
+        int midX = (from.x() + to.x()) / 2;
+        return isNearSegment(mouseX, mouseY, from.x(), from.y(), midX, from.y())
+                || isNearSegment(mouseX, mouseY, midX, from.y(), midX, to.y())
+                || isNearSegment(mouseX, mouseY, midX, to.y(), to.x(), to.y());
+    }
+
+    /**
+     * 判断鼠标是否接近水平或垂直线段。
+     *
+     * @param mouseX 鼠标 X 坐标。
+     * @param mouseY 鼠标 Y 坐标。
+     * @param fromX 线段起点 X。
+     * @param fromY 线段起点 Y。
+     * @param toX 线段终点 X。
+     * @param toY 线段终点 Y。
+     * @return 距离小于命中阈值时返回 true。
+     */
+    private static boolean isNearSegment(int mouseX, int mouseY, int fromX, int fromY, int toX, int toY) {
+        int minX = Math.min(fromX, toX) - WIRE_HIT_DISTANCE;
+        int maxX = Math.max(fromX, toX) + WIRE_HIT_DISTANCE;
+        int minY = Math.min(fromY, toY) - WIRE_HIT_DISTANCE;
+        int maxY = Math.max(fromY, toY) + WIRE_HIT_DISTANCE;
+        return mouseX >= minX && mouseX <= maxX && mouseY >= minY && mouseY <= maxY;
+    }
+
+    /**
+     * 删除指定元件和所有关联连线。
+     *
+     * @param elementId 元件 ID。
+     */
+    private void deleteElement(String elementId) {
+        deleteElements(Set.of(elementId));
+    }
+
+    /**
+     * 删除当前选中的画布对象。
+     *
+     * <p>删除优先级为连线优先，其次元件多选集合，最后主选中元件。这样玩家点中一条线后按 Delete 不会误删附近元件。</p>
+     */
+    private void deleteSelectedCanvasObjects() {
+        if (selectedWireId != null) {
+            deleteWire(selectedWireId);
+            return;
+        }
+        if (!selectedElementIds.isEmpty()) {
+            deleteElements(Set.copyOf(selectedElementIds));
+            return;
+        }
+        if (selectedElementId != null) {
+            deleteElement(selectedElementId);
+        }
+    }
+
+    /**
+     * 批量删除元件和所有关联连线。
+     *
+     * @param elementIds 待删除的元件 ID 集合。
+     */
+    private void deleteElements(Set<String> elementIds) {
+        Set<String> existingIds = new HashSet<>();
+        for (LogicElement element : draftGraph.elements()) {
+            if (elementIds.contains(element.id())) {
+                existingIds.add(element.id());
+            }
+        }
+        if (existingIds.isEmpty()) {
+            return;
+        }
+        pushUndoSnapshot();
+        ArrayList<LogicElement> changedElements = new ArrayList<>();
+        for (LogicElement element : draftGraph.elements()) {
+            if (!existingIds.contains(element.id())) {
+                changedElements.add(element);
+            }
+        }
+        ArrayList<Wire> changedWires = new ArrayList<>();
+        for (Wire wire : draftGraph.wires()) {
+            if (!existingIds.contains(wire.from().ownerId()) && !existingIds.contains(wire.to().ownerId())) {
+                changedWires.add(wire);
+            }
+        }
+        setDraftGraph(new LogicGraph(draftGraph.schemaVersion(), changedElements, changedWires));
+        selectedElementId = null;
+        selectedElementIds.clear();
+        selectedWireId = null;
+    }
+
+    /**
+     * 删除指定连线。
+     *
+     * @param wireId 连线 ID。
+     */
+    private void deleteWire(String wireId) {
+        boolean exists = draftGraph.wires().stream().anyMatch(wire -> wire.id().equals(wireId));
+        if (!exists) {
+            return;
+        }
+        pushUndoSnapshot();
+        ArrayList<Wire> changedWires = new ArrayList<>();
+        for (Wire wire : draftGraph.wires()) {
+            if (!wire.id().equals(wireId)) {
+                changedWires.add(wire);
+            }
+        }
+        setDraftGraph(new LogicGraph(draftGraph.schemaVersion(), draftGraph.elements(), changedWires));
+        selectedWireId = null;
+    }
+
+    /**
+     * 切换单个元件在多选集合中的状态。
+     *
+     * @param elementId 元件 ID。
+     */
+    private void toggleElementSelection(String elementId) {
+        if (selectedElementIds.contains(elementId)) {
+            selectedElementIds.remove(elementId);
+        } else {
+            selectedElementIds.add(elementId);
+            selectedElementId = elementId;
+        }
+        selectedWireId = null;
+        if (selectedElementIds.isEmpty()) {
+            selectedElementId = null;
+        }
+    }
+
+    /**
+     * 根据当前框选矩形选择元件。
+     */
+    private void selectElementsInBox() {
+        int left = Math.min(selectionStartMouseX, selectionEndMouseX);
+        int right = Math.max(selectionStartMouseX, selectionEndMouseX);
+        int top = Math.min(selectionStartMouseY, selectionEndMouseY);
+        int bottom = Math.max(selectionStartMouseY, selectionEndMouseY);
+        selectedElementIds.clear();
+        for (LogicElement element : draftGraph.elements()) {
+            Optional<ElementBounds> bounds = elementScreenBounds(element);
+            if (bounds.isPresent() && intersects(bounds.get(), left, top, right, bottom)) {
+                selectedElementIds.add(element.id());
+                selectedElementId = element.id();
+            }
+        }
+        if (selectedElementIds.isEmpty()) {
+            selectedElementId = null;
+        }
+        selectedWireId = null;
+    }
+
+    /**
+     * 绘制当前框选矩形。
+     *
+     * @param graphics GUI 绘制上下文。
+     */
+    private void renderSelectionBox(GuiGraphics graphics) {
+        if (!selectingElements) {
+            return;
+        }
+        int left = Math.min(selectionStartMouseX, selectionEndMouseX);
+        int right = Math.max(selectionStartMouseX, selectionEndMouseX);
+        int top = Math.min(selectionStartMouseY, selectionEndMouseY);
+        int bottom = Math.max(selectionStartMouseY, selectionEndMouseY);
+        graphics.fill(left, top, right, bottom, SELECTION_BOX_FILL_COLOR);
+        graphics.renderOutline(left, top, Math.max(1, right - left), Math.max(1, bottom - top), SELECTION_BOX_BORDER_COLOR);
+    }
+
+    /**
+     * 判断元素矩形是否和框选矩形相交。
+     *
+     * @param bounds 元件屏幕矩形。
+     * @param left 框选左边界。
+     * @param top 框选上边界。
+     * @param right 框选右边界。
+     * @param bottom 框选下边界。
+     * @return 相交时返回 true。
+     */
+    private static boolean intersects(ElementBounds bounds, int left, int top, int right, int bottom) {
+        return bounds.right() >= left && bounds.left() <= right && bounds.bottom() >= top && bounds.top() <= bottom;
+    }
+
+    /**
+     * 查找指定 ID 的元件。
+     *
+     * @param elementId 元件 ID。
+     * @return 找到时返回元件。
+     */
+    private Optional<LogicElement> elementById(String elementId) {
+        return draftGraph.elements().stream()
+                .filter(element -> element.id().equals(elementId))
+                .findFirst();
+    }
+
 
     /**
      * 绘制逻辑图中已经存在的元件占位块。
@@ -1208,17 +3082,37 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      */
     private void renderCanvasElementSelection(GuiGraphics graphics) {
         graphics.enableScissor(leftPos + CANVAS_LEFT, topPos + CANVAS_TOP, leftPos + CANVAS_LEFT + CANVAS_SIZE, topPos + CANVAS_TOP + CANVAS_SIZE);
-        selectedElement().ifPresent(element -> {
-            int cellSize = currentCanvasCellSize();
-            if (!isVisibleCanvasCoordinate(element.x(), canvasOriginX, cellSize) || !isVisibleCanvasCoordinate(element.y(), canvasOriginY, cellSize)) {
-                return;
+        for (String elementId : selectedElementIds) {
+            if (elementId.equals(selectedElementId)) {
+                continue;
             }
-            int elementX = leftPos + CANVAS_LEFT + toViewportCoordinate(element.x(), canvasOriginX) * cellSize + 1;
-            int elementY = topPos + CANVAS_TOP + toViewportCoordinate(element.y(), canvasOriginY) * cellSize + 1;
-            int elementSize = Math.max(2, Math.min(cellSize - 2, CANVAS_SIZE));
-            graphics.renderOutline(elementX, elementY, elementSize, elementSize, SELECTED_CANVAS_ELEMENT_COLOR);
+            elementById(elementId).flatMap(this::elementScreenBounds).ifPresent(bounds ->
+                    graphics.renderOutline(bounds.left(), bounds.top(), bounds.width(), bounds.height(), MULTI_SELECTED_ELEMENT_COLOR)
+            );
+        }
+        selectedElement().ifPresent(element -> {
+            elementScreenBounds(element).ifPresent(bounds ->
+                    graphics.renderOutline(bounds.left(), bounds.top(), bounds.width(), bounds.height(), SELECTED_CANVAS_ELEMENT_COLOR)
+            );
         });
         graphics.disableScissor();
+    }
+
+    /**
+     * 获取元件当前在屏幕上的矩形。
+     *
+     * @param element 元件实例。
+     * @return 元件可见时返回矩形。
+     */
+    private Optional<ElementBounds> elementScreenBounds(LogicElement element) {
+        int cellSize = currentCanvasCellSize();
+        if (!isVisibleCanvasCoordinate(element.x(), canvasOriginX, cellSize) || !isVisibleCanvasCoordinate(element.y(), canvasOriginY, cellSize)) {
+            return Optional.empty();
+        }
+        int elementX = leftPos + CANVAS_LEFT + toViewportCoordinate(element.x(), canvasOriginX) * cellSize + 1;
+        int elementY = topPos + CANVAS_TOP + toViewportCoordinate(element.y(), canvasOriginY) * cellSize + 1;
+        int elementSize = Math.max(2, Math.min(cellSize - 2, CANVAS_SIZE));
+        return Optional.of(new ElementBounds(elementX, elementY, elementX + elementSize, elementY + elementSize));
     }
 
     /**
@@ -1229,6 +3123,9 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * @param mouseY 鼠标 Y 坐标。
      */
     private void renderCanvasHover(GuiGraphics graphics, int mouseX, int mouseY) {
+        if (draggingWireStart != null || selectingElements || portAt(mouseX, mouseY).isPresent()) {
+            return;
+        }
         Optional<CanvasCell> hoveredCell = canvasCellAt(mouseX, mouseY);
         if (hoveredCell.isEmpty()) {
             return;
@@ -1241,8 +3138,10 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         int bottom = Math.min(topPos + CANVAS_TOP + CANVAS_SIZE, y + cellSize);
         graphics.fill(x + 1, y + 1, right, bottom, CANVAS_HOVER_COLOR);
         graphics.renderOutline(x, y, Math.max(1, right - x), Math.max(1, bottom - y), SELECTED_ELEMENT_COLOR);
-        Component selectedElementName = elementButtonText(selectedElementType);
-        graphics.setTooltipForNextFrame(font, Component.translatable("screen.chipforge.chip.canvas_cell", cell.x(), cell.y(), selectedElementName), mouseX, mouseY);
+        Component selectedElementName = selectedElementType == null
+                ? Component.translatable("screen.chipforge.chip.no_pending_element")
+                : elementButtonText(selectedElementType);
+        setSmallTooltip(Component.translatable("screen.chipforge.chip.canvas_cell", cell.x(), cell.y(), selectedElementName), mouseX, mouseY);
     }
 
     /**
@@ -1279,14 +3178,17 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * @return 命中的逻辑元件；鼠标不在画布内或该格无元件时返回空。
      */
     private Optional<LogicElement> elementAt(int mouseX, int mouseY) {
-        Optional<CanvasCell> cell = canvasCellAt(mouseX, mouseY);
-        if (cell.isEmpty()) {
+        if (!isInsideCanvas(mouseX, mouseY)) {
             return Optional.empty();
         }
-        CanvasCell canvasCell = cell.get();
         for (int index = draftGraph.elements().size() - 1; index >= 0; index--) {
             LogicElement element = draftGraph.elements().get(index);
-            if (element.x() == canvasCell.x() && element.y() == canvasCell.y()) {
+            Optional<ElementBounds> bounds = elementScreenBounds(element);
+            if (bounds.isPresent()
+                    && mouseX >= bounds.get().left()
+                    && mouseX <= bounds.get().right()
+                    && mouseY >= bounds.get().top()
+                    && mouseY <= bounds.get().bottom()) {
                 return Optional.of(element);
             }
         }
@@ -1306,12 +3208,16 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
             return;
         }
 
+        pushUndoSnapshot();
         String elementId = "element-" + UUID.randomUUID();
         ArrayList<LogicElement> changedElements = new ArrayList<>(draftGraph.elements());
         changedElements.add(new LogicElement(elementId, selectedElementType, targetCell.x(), targetCell.y(), Map.of()));
-        draftGraph = new LogicGraph(draftGraph.schemaVersion(), changedElements, draftGraph.wires());
+        setDraftGraph(new LogicGraph(draftGraph.schemaVersion(), changedElements, draftGraph.wires()));
         selectedElementId = elementId;
-        refreshCureButton();
+        selectedElementIds.clear();
+        selectedElementIds.add(elementId);
+        selectedWireId = null;
+        selectedElementType = null;
     }
 
     /**
@@ -1323,18 +3229,28 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * @param targetCell 鼠标当前所在的目标画布格。
      */
     private void moveDraggingElementTo(CanvasCell targetCell) {
-        if (draggingElementId == null || isCellOccupiedByOtherElement(targetCell, draggingElementId)) {
+        if (draggingElementId == null || dragStartCell == null) {
             return;
+        }
+        int deltaX = targetCell.x() - dragStartCell.x();
+        int deltaY = targetCell.y() - dragStartCell.y();
+        if (deltaX == 0 && deltaY == 0) {
+            return;
+        }
+        Set<String> movingIds = selectedElementIds.contains(draggingElementId) ? Set.copyOf(selectedElementIds) : Set.of(draggingElementId);
+        if (wouldCollideAfterMove(movingIds, deltaX, deltaY)) {
+            return;
+        }
+        if (!movementUndoRecorded) {
+            pushUndoSnapshot();
+            movementUndoRecorded = true;
         }
 
         ArrayList<LogicElement> movedElements = new ArrayList<>(draftGraph.elements().size());
         boolean moved = false;
         for (LogicElement element : draftGraph.elements()) {
-            if (element.id().equals(draggingElementId)) {
-                if (element.x() == targetCell.x() && element.y() == targetCell.y()) {
-                    return;
-                }
-                movedElements.add(new LogicElement(element.id(), element.type(), targetCell.x(), targetCell.y(), element.params()));
+            if (movingIds.contains(element.id())) {
+                movedElements.add(new LogicElement(element.id(), element.type(), element.x() + deltaX, element.y() + deltaY, element.params()));
                 moved = true;
             } else {
                 movedElements.add(element);
@@ -1342,11 +3258,35 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         }
 
         if (moved) {
-            draftGraph = new LogicGraph(draftGraph.schemaVersion(), movedElements, draftGraph.wires());
+            setDraftGraph(new LogicGraph(draftGraph.schemaVersion(), movedElements, draftGraph.wires()));
             selectedElementId = draggingElementId;
+            dragStartCell = targetCell;
         } else {
             draggingElementId = null;
         }
+    }
+
+    /**
+     * 判断批量移动后是否会撞到未被选中的元件。
+     *
+     * @param movingIds 正在移动的元件 ID 集合。
+     * @param deltaX 横向移动格数。
+     * @param deltaY 纵向移动格数。
+     * @return 移动目标被未移动元件占用时返回 true。
+     */
+    private boolean wouldCollideAfterMove(Set<String> movingIds, int deltaX, int deltaY) {
+        Set<CanvasCell> occupiedByStaticElements = new HashSet<>();
+        for (LogicElement element : draftGraph.elements()) {
+            if (!movingIds.contains(element.id())) {
+                occupiedByStaticElements.add(new CanvasCell(element.x(), element.y()));
+            }
+        }
+        for (LogicElement element : draftGraph.elements()) {
+            if (movingIds.contains(element.id()) && occupiedByStaticElements.contains(new CanvasCell(element.x() + deltaX, element.y() + deltaY))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -1469,7 +3409,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * @return 元件色块内边距。
      */
     private static int canvasElementPadding(int cellSize) {
-        return Math.max(1, Math.min(4, cellSize / 4));
+        return Math.max(1, Math.min(2, cellSize / 6));
     }
 
     /**
@@ -1504,17 +3444,17 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     }
 
     /**
-     * 创建元件库按钮悬浮提示。
+     * 创建元件库按钮悬浮提示文本。
      *
      * @param elementType 元件类型。
-     * @return 展示元件名称和复杂度权重的 Tooltip。
+     * @return 展示元件名称和复杂度权重的本地化文本。
      */
-    private static Tooltip elementTooltip(ElementType elementType) {
-        return Tooltip.create(Component.translatable(
+    private static Component elementTooltipText(ElementType elementType) {
+        return Component.translatable(
                 "screen.chipforge.chip.element_tooltip",
                 elementButtonText(elementType),
                 elementType.complexityWeight()
-        ));
+        );
     }
 
     /**
@@ -1563,6 +3503,81 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     }
 
     /**
+     * 绘制缩放后的左对齐文本。
+     *
+     * <p>GuiGraphics 的坐标会跟随当前矩阵缩放，因此这里把目标坐标除以缩放比例后再提交给字体渲染，
+     * 让最终屏幕位置仍落在调用方传入的坐标上。该方法只用于编辑器内部标签和紧凑控件文本。</p>
+     *
+     * @param graphics GUI 绘制上下文。
+     * @param text 要绘制的文本。
+     * @param x 最终屏幕 X 坐标。
+     * @param y 最终屏幕 Y 坐标。
+     * @param color ARGB 颜色值。
+     * @param scale 文本缩放比例。
+     */
+    private void drawScaledString(GuiGraphics graphics, Component text, int x, int y, int color, float scale) {
+        graphics.pose().pushMatrix();
+        graphics.pose().scale(scale, scale);
+        graphics.drawString(font, text, Math.round(x / scale), Math.round(y / scale), color, false);
+        graphics.pose().popMatrix();
+    }
+
+    /**
+     * 绘制缩放后的居中文本。
+     *
+     * <p>按钮和滑块仍保留原版贴图，仅把文字按控件中心重新定位并缩放，避免在小高度控件中出现文字拥挤或截断。</p>
+     *
+     * @param graphics GUI 绘制上下文。
+     * @param text 要绘制的文本。
+     * @param centerX 最终文本中心 X 坐标。
+     * @param y 最终文本顶部 Y 坐标。
+     * @param color ARGB 颜色值。
+     * @param scale 文本缩放比例。
+     */
+    private void drawScaledCenteredString(GuiGraphics graphics, Component text, int centerX, int y, int color, float scale) {
+        int textWidth = font.width(text.getVisualOrderText());
+        int drawX = centerX - Math.round(textWidth * scale / 2.0F);
+        drawScaledString(graphics, text, drawX, y, color, scale);
+    }
+
+    /**
+     * 只缩小文字的紧凑按钮。
+     *
+     * <p>该按钮复用原版按钮背景和点击/键盘行为，避免自绘按钮破坏 Minecraft 的可访问性和声音反馈。
+     * 覆盖渲染内容只是为了在编辑器底栏中放下较长中文按钮文案。</p>
+     */
+    private final class CompactTextButton extends Button {
+        /**
+         * 构造紧凑文本按钮。
+         *
+         * @param x 控件左上角 X 坐标。
+         * @param y 控件左上角 Y 坐标。
+         * @param width 控件宽度。
+         * @param height 控件高度。
+         * @param message 按钮显示文案。
+         * @param onPress 点击回调。
+         */
+        private CompactTextButton(int x, int y, int width, int height, Component message, OnPress onPress) {
+            super(x, y, width, height, message, onPress, DEFAULT_NARRATION);
+        }
+
+        /**
+         * 绘制按钮背景和缩放后的居中文案。
+         *
+         * @param graphics GUI 绘制上下文。
+         * @param mouseX 鼠标 X 坐标。
+         * @param mouseY 鼠标 Y 坐标。
+         * @param partialTick 局部 Tick。
+         */
+        @Override
+        protected void renderContents(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+            renderDefaultSprite(graphics);
+            int textY = getY() + Math.max(1, Math.round((getHeight() - font.lineHeight * BUTTON_TEXT_SCALE) / 2.0F));
+            drawScaledCenteredString(graphics, getMessage(), getX() + getWidth() / 2, textY, getFGColor(), BUTTON_TEXT_SCALE);
+        }
+    }
+
+    /**
      * 阈值滑块控件。
      *
      * <p>滑块把 1-15 的整数阈值映射到 AbstractSliderButton 的 0.0-1.0 连续值。
@@ -1597,6 +3612,33 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         protected void applyValue() {
             draftThreshold = thresholdFromSliderValue(value);
             updateMessage();
+        }
+
+        /**
+         * 绘制更细的阈值滑块和缩放后的阈值文本。
+         *
+         * <p>默认滑块会用原版字号绘制文本，在 12 像素高度内非常拥挤。这里只重绘文本层，
+         * 滑块背景和手柄仍使用原版资源，保证交互反馈一致。</p>
+         *
+         * @param graphics GUI 绘制上下文。
+         * @param mouseX 鼠标 X 坐标。
+         * @param mouseY 鼠标 Y 坐标。
+         * @param partialTick 局部 Tick。
+         */
+        @Override
+        public void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+            graphics.blitSprite(RenderPipelines.GUI_TEXTURED, getSprite(), getX(), getY(), getWidth(), getHeight(), ARGB.white(alpha));
+            graphics.blitSprite(
+                    RenderPipelines.GUI_TEXTURED,
+                    getHandleSprite(),
+                    getX() + (int) (value * (getWidth() - 8)),
+                    getY(),
+                    8,
+                    getHeight(),
+                    ARGB.white(alpha)
+            );
+            int textY = getY() + Math.max(1, Math.round((getHeight() - font.lineHeight * SLIDER_TEXT_SCALE) / 2.0F));
+            drawScaledCenteredString(graphics, getMessage(), getX() + getWidth() / 2, textY, getFGColor(), SLIDER_TEXT_SCALE);
         }
     }
 
@@ -1650,6 +3692,59 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * @param inputPanel true 表示输入引脚区，false 表示输出引脚区。
      */
     private record PinHover(Direction direction, boolean inputPanel) {
+    }
+
+    /**
+     * 端口命中结果。
+     *
+     * <p>该记录把端口引用、逻辑方向和是否外部引脚放在一起，避免拖拽连线时反复解析 ownerId。</p>
+     *
+     * @param ref 被命中的端口引用。
+     * @param direction 该端口在逻辑图中的方向。
+     * @param external true 表示芯片物理引脚端口。
+     */
+    private record PortHit(PortRef ref, PortDirection direction, boolean external) {
+    }
+
+    /**
+     * 端口屏幕坐标。
+     *
+     * <p>坐标是当前 GUI 帧内的绝对屏幕像素坐标，只用于绘制和鼠标命中测试。</p>
+     *
+     * @param x 屏幕 X 坐标。
+     * @param y 屏幕 Y 坐标。
+     */
+    private record PortPoint(int x, int y) {
+    }
+
+    /**
+     * 元件屏幕矩形。
+     *
+     * <p>矩形用于多选框相交测试和选中高亮。right/bottom 使用右下边界坐标，不是宽高。</p>
+     *
+     * @param left 左边界。
+     * @param top 上边界。
+     * @param right 右边界。
+     * @param bottom 下边界。
+     */
+    private record ElementBounds(int left, int top, int right, int bottom) {
+        /**
+         * 获取矩形宽度。
+         *
+         * @return 至少为 1 的宽度。
+         */
+        private int width() {
+            return Math.max(1, right - left);
+        }
+
+        /**
+         * 获取矩形高度。
+         *
+         * @return 至少为 1 的高度。
+         */
+        private int height() {
+            return Math.max(1, bottom - top);
+        }
     }
 
 }

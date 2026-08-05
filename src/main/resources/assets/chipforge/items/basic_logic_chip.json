@@ -1,0 +1,6 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "chipforge:block/basic_logic_chip"
+  }
+}
