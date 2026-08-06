@@ -96,12 +96,12 @@ class ChipNbtCodecTest {
         ChipSnapshot decoded = ChipNbtCodec.read(ChipNbtCodec.write(burnt));
 
         assertEquals(ChipStatus.BURNT, decoded.status());
-        assertEquals(ChipTier.ADVANCED, decoded.tier());
+        assertEquals(ChipTier.IRON, decoded.tier());
         assertEquals(11, decoded.lastSealedComplexity());
         assertTrue(decoded.faceConfig().isAllDisabled());
         assertEquals(LogicGraph.empty(), decoded.graph());
         assertTrue(decoded.burntMetadata().isPresent());
-        assertEquals(ChipTier.ADVANCED, decoded.burntMetadata().get().tier());
+        assertEquals(ChipTier.IRON, decoded.burntMetadata().get().tier());
         assertEquals(11, decoded.burntMetadata().get().complexity());
         assertEquals(BurnReason.OVERCLOCK, decoded.burntMetadata().get().burnReason());
     }
@@ -127,9 +127,9 @@ class ChipNbtCodecTest {
         CompoundTag tag = ChipNbtCodec.write(editableDraft());
         tag.putString(ChipNbtKeys.STATUS, "unknown-status");
 
-        ChipSnapshot decoded = ChipNbtCodec.readOrNewDraft(tag, ChipTier.ELITE);
+        ChipSnapshot decoded = ChipNbtCodec.readOrNewDraft(tag, ChipTier.GOLD);
 
-        assertEquals(ChipTier.ELITE, decoded.tier());
+        assertEquals(ChipTier.GOLD, decoded.tier());
         assertEquals(ChipStatus.DRAFT, decoded.status());
         assertEquals(ChipSnapshot.DEFAULT_THRESHOLD, decoded.threshold());
         assertEquals(0, decoded.cureCount());
@@ -143,7 +143,7 @@ class ChipNbtCodecTest {
      * @return 可用于 NBT 往返测试的草稿芯片。
      */
     private static ChipSnapshot editableDraft() {
-        return ChipSnapshot.newDraft(UUID.fromString("123e4567-e89b-12d3-a456-426614174000"), ChipTier.ADVANCED)
+        return ChipSnapshot.newDraft(UUID.fromString("123e4567-e89b-12d3-a456-426614174000"), ChipTier.IRON)
                 .withDraftData("NBT往返测试芯片", 8, faceConfig(), graph());
     }
 

@@ -28,35 +28,35 @@ public final class ModBlocks {
      */
 
     /**
-     * 初级逻辑芯片方块。
+     * 铜基逻辑芯片方块。
      *
-     * <p>初级芯片作为 v0.1.0 最低门槛载体，硬度略低，适合早期红石逻辑实验。</p>
+     * <p>铜基芯片作为 v0.1.0 最低门槛载体，硬度略低，适合早期红石逻辑实验。</p>
      */
-    public static final DeferredBlock<LogicChipBlock> BASIC_LOGIC_CHIP = BLOCKS.registerBlock(
-            "basic_logic_chip",
-            properties -> new LogicChipBlock(ChipTier.BASIC, properties),
+    public static final DeferredBlock<LogicChipBlock> COPPER_LOGIC_CHIP = BLOCKS.registerBlock(
+            "copper_logic_chip",
+            properties -> new LogicChipBlock(ChipTier.COPPER, properties),
             () -> chipProperties(2.0F, 6.0F)
     );
 
     /**
-     * 中级逻辑芯片方块。
+     * 铁基逻辑芯片方块。
      *
-     * <p>中级芯片拥有更高复杂度和频率承载能力，方块强度也略高于初级芯片。</p>
+     * <p>铁基芯片拥有更高复杂度和频率承载能力，方块强度也略高于铜基芯片。</p>
      */
-    public static final DeferredBlock<LogicChipBlock> ADVANCED_LOGIC_CHIP = BLOCKS.registerBlock(
-            "advanced_logic_chip",
-            properties -> new LogicChipBlock(ChipTier.ADVANCED, properties),
+    public static final DeferredBlock<LogicChipBlock> IRON_LOGIC_CHIP = BLOCKS.registerBlock(
+            "iron_logic_chip",
+            properties -> new LogicChipBlock(ChipTier.IRON, properties),
             () -> chipProperties(3.0F, 8.0F)
     );
 
     /**
-     * 高级逻辑芯片方块。
+     * 金基逻辑芯片方块。
      *
-     * <p>高级芯片是 v0.1.0 中最高等级的单芯片载体，使用更高硬度和爆炸抗性体现工艺等级。</p>
+     * <p>金基芯片是 v0.1.0 中最高等级的单芯片载体，使用更高硬度和爆炸抗性体现工艺等级。</p>
      */
-    public static final DeferredBlock<LogicChipBlock> ELITE_LOGIC_CHIP = BLOCKS.registerBlock(
-            "elite_logic_chip",
-            properties -> new LogicChipBlock(ChipTier.ELITE, properties),
+    public static final DeferredBlock<LogicChipBlock> GOLD_LOGIC_CHIP = BLOCKS.registerBlock(
+            "gold_logic_chip",
+            properties -> new LogicChipBlock(ChipTier.GOLD, properties),
             () -> chipProperties(4.0F, 10.0F)
     );
 

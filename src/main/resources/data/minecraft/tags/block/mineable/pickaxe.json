@@ -1,8 +1,8 @@
 {
   "replace": false,
   "values": [
-    "chipforge:basic_logic_chip",
-    "chipforge:advanced_logic_chip",
-    "chipforge:elite_logic_chip"
+    "chipforge:copper_logic_chip",
+    "chipforge:iron_logic_chip",
+    "chipforge:gold_logic_chip"
   ]
 }

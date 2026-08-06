@@ -31,11 +31,11 @@ public final class ModCreativeTabs {
             () -> CreativeModeTab.builder()
                     .title(Component.translatable("itemGroup.chipforge"))
                     .withTabsBefore(CreativeModeTabs.REDSTONE_BLOCKS)
-                    .icon(() -> ModItems.BASIC_LOGIC_CHIP.get().getDefaultInstance())
+                    .icon(() -> ModItems.COPPER_LOGIC_CHIP.get().getDefaultInstance())
                     .displayItems((parameters, output) -> {
-                        output.accept(ModItems.BASIC_LOGIC_CHIP.get());
-                        output.accept(ModItems.ADVANCED_LOGIC_CHIP.get());
-                        output.accept(ModItems.ELITE_LOGIC_CHIP.get());
+                        output.accept(ModItems.COPPER_LOGIC_CHIP.get());
+                        output.accept(ModItems.IRON_LOGIC_CHIP.get());
+                        output.accept(ModItems.GOLD_LOGIC_CHIP.get());
                         output.accept(ModItems.ARCHITECT_GOGGLES.get());
                     })
                     .build()

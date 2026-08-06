@@ -2,7 +2,7 @@
   "type": "minecraft:crafting_shaped",
   "category": "redstone",
   "key": {
-    "A": "chipforge:advanced_logic_chip",
+    "A": "chipforge:iron_logic_chip",
     "D": "minecraft:diamond",
     "G": "minecraft:gold_ingot",
     "R": "minecraft:redstone_block"
@@ -14,6 +14,6 @@
   ],
   "result": {
     "count": 1,
-    "id": "chipforge:elite_logic_chip"
+    "id": "chipforge:gold_logic_chip"
   }
 }

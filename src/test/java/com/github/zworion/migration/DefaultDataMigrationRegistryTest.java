@@ -119,7 +119,7 @@ class DefaultDataMigrationRegistryTest {
         CompoundTag tag = new CompoundTag();
         tag.putInt(ChipNbtKeys.SCHEMA_VERSION, schemaVersion);
         tag.putString(ChipNbtKeys.STATUS, "draft");
-        tag.putString(ChipNbtKeys.TIER, "basic");
+        tag.putString(ChipNbtKeys.TIER, "copper");
         tag.putString("payload", "chip");
         return tag;
     }

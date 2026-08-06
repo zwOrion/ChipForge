@@ -1,8 +1,8 @@
 {
   "itemGroup.chipforge": "芯片工艺",
-  "block.chipforge.basic_logic_chip": "初级逻辑芯片",
-  "block.chipforge.advanced_logic_chip": "中级逻辑芯片",
-  "block.chipforge.elite_logic_chip": "高级逻辑芯片",
+  "block.chipforge.copper_logic_chip": "铜基逻辑芯片",
+  "block.chipforge.iron_logic_chip": "铁基逻辑芯片",
+  "block.chipforge.gold_logic_chip": "金基逻辑芯片",
   "item.chipforge.architect_goggles": "建筑师护目镜",
   "screen.chipforge.chip_editor": "芯片编辑器",
   "screen.chipforge.chip_viewer": "芯片查看器",

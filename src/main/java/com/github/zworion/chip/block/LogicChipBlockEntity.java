@@ -324,13 +324,13 @@ public final class LogicChipBlockEntity extends BlockEntity {
      * 根据方块状态推断芯片等级。
      *
      * @param blockState 当前方块状态。
-     * @return LogicChipBlock 声明的等级；异常状态下安全降级为初级芯片。
+     * @return LogicChipBlock 声明的等级；异常状态下安全降级为铜基芯片。
      */
     private static ChipTier tierFor(BlockState blockState) {
         if (blockState.getBlock() instanceof LogicChipBlock logicChipBlock) {
             return logicChipBlock.tier();
         }
-        return ChipTier.BASIC;
+        return ChipTier.COPPER;
     }
 
     /**
@@ -341,9 +341,9 @@ public final class LogicChipBlockEntity extends BlockEntity {
      */
     private static BlockEntityType<?> typeFor(BlockState blockState) {
         return switch (tierFor(blockState)) {
-            case BASIC -> ModBlockEntities.BASIC_LOGIC_CHIP.get();
-            case ADVANCED -> ModBlockEntities.ADVANCED_LOGIC_CHIP.get();
-            case ELITE -> ModBlockEntities.ELITE_LOGIC_CHIP.get();
+            case COPPER -> ModBlockEntities.COPPER_LOGIC_CHIP.get();
+            case IRON -> ModBlockEntities.IRON_LOGIC_CHIP.get();
+            case GOLD -> ModBlockEntities.GOLD_LOGIC_CHIP.get();
         };
     }
 }

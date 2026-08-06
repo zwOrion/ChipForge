@@ -26,35 +26,35 @@ public final class ModItems {
      */
 
     /**
-     * 初级逻辑芯片方块物品。
+     * 铜基逻辑芯片方块物品。
      *
      * <p>方块物品负责在背包中携带芯片方块；具体芯片 NBT 保留和复制行为会在 5.2 之后接入。</p>
      */
-    public static final DeferredItem<BlockItem> BASIC_LOGIC_CHIP = ITEMS.registerSimpleBlockItem(
-            "basic_logic_chip",
-            ModBlocks.BASIC_LOGIC_CHIP,
+    public static final DeferredItem<BlockItem> COPPER_LOGIC_CHIP = ITEMS.registerSimpleBlockItem(
+            "copper_logic_chip",
+            ModBlocks.COPPER_LOGIC_CHIP,
             ModItems::chipItemProperties
     );
 
     /**
-     * 中级逻辑芯片方块物品。
+     * 铁基逻辑芯片方块物品。
      *
      * <p>当前阶段与普通方块物品一致，后续会承载已编辑芯片的组件或 NBT 数据。</p>
      */
-    public static final DeferredItem<BlockItem> ADVANCED_LOGIC_CHIP = ITEMS.registerSimpleBlockItem(
-            "advanced_logic_chip",
-            ModBlocks.ADVANCED_LOGIC_CHIP,
+    public static final DeferredItem<BlockItem> IRON_LOGIC_CHIP = ITEMS.registerSimpleBlockItem(
+            "iron_logic_chip",
+            ModBlocks.IRON_LOGIC_CHIP,
             ModItems::chipItemProperties
     );
 
     /**
-     * 高级逻辑芯片方块物品。
+     * 金基逻辑芯片方块物品。
      *
-     * <p>高级芯片作为最高等级载体仍保持可堆叠，避免早期测试和创造模式使用成本过高。</p>
+     * <p>金基芯片作为最高等级载体仍保持可堆叠，避免早期测试和创造模式使用成本过高。</p>
      */
-    public static final DeferredItem<BlockItem> ELITE_LOGIC_CHIP = ITEMS.registerSimpleBlockItem(
-            "elite_logic_chip",
-            ModBlocks.ELITE_LOGIC_CHIP,
+    public static final DeferredItem<BlockItem> GOLD_LOGIC_CHIP = ITEMS.registerSimpleBlockItem(
+            "gold_logic_chip",
+            ModBlocks.GOLD_LOGIC_CHIP,
             ModItems::chipItemProperties
     );
 

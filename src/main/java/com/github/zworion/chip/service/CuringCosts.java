@@ -53,9 +53,9 @@ public final class CuringCosts {
      */
     private static Item shellItem(ChipTier tier) {
         return switch (tier) {
-            case BASIC -> Items.COPPER_INGOT;
-            case ADVANCED -> Items.IRON_INGOT;
-            case ELITE -> Items.GOLD_INGOT;
+            case COPPER -> Items.COPPER_INGOT;
+            case IRON -> Items.IRON_INGOT;
+            case GOLD -> Items.GOLD_INGOT;
         };
     }
 

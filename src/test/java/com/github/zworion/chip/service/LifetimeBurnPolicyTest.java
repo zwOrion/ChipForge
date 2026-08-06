@@ -19,10 +19,10 @@ class LifetimeBurnPolicyTest {
      */
     @Test
     void cureCountsWithinSafeLimitHaveZeroBurnChance() {
-        assertEquals(0.0D, LifetimeBurnPolicy.burnChance(ChipTier.BASIC, ChipTier.BASIC.safeCureCount()));
-        assertEquals(0.0D, LifetimeBurnPolicy.burnChance(ChipTier.ADVANCED, ChipTier.ADVANCED.safeCureCount()));
-        assertEquals(0.0D, LifetimeBurnPolicy.burnChance(ChipTier.ELITE, ChipTier.ELITE.safeCureCount()));
-        assertFalse(LifetimeBurnPolicy.shouldBurn(ChipTier.BASIC, ChipTier.BASIC.safeCureCount(), 0.0D));
+        assertEquals(0.0D, LifetimeBurnPolicy.burnChance(ChipTier.COPPER, ChipTier.COPPER.safeCureCount()));
+        assertEquals(0.0D, LifetimeBurnPolicy.burnChance(ChipTier.IRON, ChipTier.IRON.safeCureCount()));
+        assertEquals(0.0D, LifetimeBurnPolicy.burnChance(ChipTier.GOLD, ChipTier.GOLD.safeCureCount()));
+        assertFalse(LifetimeBurnPolicy.shouldBurn(ChipTier.COPPER, ChipTier.COPPER.safeCureCount(), 0.0D));
     }
 
     /**
@@ -43,11 +43,11 @@ class LifetimeBurnPolicyTest {
      */
     @Test
     void burnUsesHalfOpenProbabilityRange() {
-        int firstExcessCureCount = ChipTier.BASIC.safeCureCount() + 1;
+        int firstExcessCureCount = ChipTier.COPPER.safeCureCount() + 1;
 
-        assertTrue(LifetimeBurnPolicy.shouldBurn(ChipTier.BASIC, firstExcessCureCount, 0.099D));
-        assertFalse(LifetimeBurnPolicy.shouldBurn(ChipTier.BASIC, firstExcessCureCount, 0.10D));
-        assertFalse(LifetimeBurnPolicy.shouldBurn(ChipTier.BASIC, firstExcessCureCount, 1.0D));
+        assertTrue(LifetimeBurnPolicy.shouldBurn(ChipTier.COPPER, firstExcessCureCount, 0.099D));
+        assertFalse(LifetimeBurnPolicy.shouldBurn(ChipTier.COPPER, firstExcessCureCount, 0.10D));
+        assertFalse(LifetimeBurnPolicy.shouldBurn(ChipTier.COPPER, firstExcessCureCount, 1.0D));
     }
 
     /**
@@ -55,19 +55,19 @@ class LifetimeBurnPolicyTest {
      */
     @Test
     void invalidInputsAreRejected() {
-        assertThrows(IllegalArgumentException.class, () -> LifetimeBurnPolicy.excessCount(ChipTier.BASIC, -1));
-        assertThrows(IllegalArgumentException.class, () -> LifetimeBurnPolicy.shouldBurn(ChipTier.BASIC, 4, -0.01D));
-        assertThrows(IllegalArgumentException.class, () -> LifetimeBurnPolicy.shouldBurn(ChipTier.BASIC, 4, 1.01D));
-        assertThrows(IllegalArgumentException.class, () -> LifetimeBurnPolicy.shouldBurn(ChipTier.BASIC, 4, Double.NaN));
+        assertThrows(IllegalArgumentException.class, () -> LifetimeBurnPolicy.excessCount(ChipTier.COPPER, -1));
+        assertThrows(IllegalArgumentException.class, () -> LifetimeBurnPolicy.shouldBurn(ChipTier.COPPER, 4, -0.01D));
+        assertThrows(IllegalArgumentException.class, () -> LifetimeBurnPolicy.shouldBurn(ChipTier.COPPER, 4, 1.01D));
+        assertThrows(IllegalArgumentException.class, () -> LifetimeBurnPolicy.shouldBurn(ChipTier.COPPER, 4, Double.NaN));
     }
 
     /**
-     * 根据初级芯片安全次数换算指定超限序号的概率。
+     * 根据铜基芯片安全次数换算指定超限序号的概率。
      *
      * @param excessCount 第几次超过安全固化次数。
      * @return 对应寿命熔毁概率。
      */
     private static double chanceForBasicExcess(int excessCount) {
-        return LifetimeBurnPolicy.burnChance(ChipTier.BASIC, ChipTier.BASIC.safeCureCount() + excessCount);
+        return LifetimeBurnPolicy.burnChance(ChipTier.COPPER, ChipTier.COPPER.safeCureCount() + excessCount);
     }
 }

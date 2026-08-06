@@ -22,58 +22,58 @@ class PulseWindowTest {
         PulseWindow window = new PulseWindow();
 
         assertEquals(0.0D, window.averagePerTick(100L));
-        assertFalse(window.exceedsLimit(ChipTier.BASIC, 100L));
-        assertFalse(window.exceedsLimit(ChipTier.ADVANCED, 100L));
-        assertFalse(window.exceedsLimit(ChipTier.ELITE, 100L));
+        assertFalse(window.exceedsLimit(ChipTier.COPPER, 100L));
+        assertFalse(window.exceedsLimit(ChipTier.IRON, 100L));
+        assertFalse(window.exceedsLimit(ChipTier.GOLD, 100L));
     }
 
     /**
-     * 初级芯片 20 Tick 内 20 次脉冲正好等于 1 次/Tick 上限，不应触发超频熔毁。
+     * 铜基芯片 20 Tick 内 20 次脉冲正好等于 1 次/Tick 上限，不应触发超频熔毁。
      */
     @Test
-    void basicChipBoundaryEqualToLimitIsAllowed() {
+    void copperChipBoundaryEqualToLimitIsAllowed() {
         PulseWindow window = new PulseWindow();
 
         recordPulsesAtSameTick(window, 20, 5L);
 
         assertEquals(1.0D, window.averagePerTick(5L));
-        assertFalse(window.exceedsLimit(ChipTier.BASIC, 5L));
+        assertFalse(window.exceedsLimit(ChipTier.COPPER, 5L));
     }
 
     /**
-     * 初级芯片 20 Tick 内 21 次脉冲会让平均值大于 1 次/Tick，应触发超频熔毁。
+     * 铜基芯片 20 Tick 内 21 次脉冲会让平均值大于 1 次/Tick，应触发超频熔毁。
      */
     @Test
-    void basicChipExceedingLimitBurns() {
+    void copperChipExceedingLimitBurns() {
         PulseWindow window = new PulseWindow();
 
         recordPulsesAtSameTick(window, 21, 5L);
 
         assertEquals(1.05D, window.averagePerTick(5L));
-        assertTrue(window.exceedsLimit(ChipTier.BASIC, 5L));
+        assertTrue(window.exceedsLimit(ChipTier.COPPER, 5L));
     }
 
     /**
-     * 中级和高级芯片应使用由每秒上限除以 20 得到的每 Tick 平均上限。
+     * 铁基和金基芯片应使用由每秒上限除以 20 得到的每 Tick 平均上限。
      */
     @Test
     void higherTiersUsePerTickAverageLimits() {
-        PulseWindow advancedWindow = new PulseWindow();
-        PulseWindow eliteWindow = new PulseWindow();
+        PulseWindow ironWindow = new PulseWindow();
+        PulseWindow goldWindow = new PulseWindow();
 
-        recordPulsesAtSameTick(advancedWindow, 80, 8L);
-        recordPulsesAtSameTick(eliteWindow, 200, 8L);
+        recordPulsesAtSameTick(ironWindow, 80, 8L);
+        recordPulsesAtSameTick(goldWindow, 200, 8L);
 
-        assertEquals(4.0D, advancedWindow.averagePerTick(8L));
-        assertEquals(10.0D, eliteWindow.averagePerTick(8L));
-        assertFalse(advancedWindow.exceedsLimit(ChipTier.ADVANCED, 8L));
-        assertFalse(eliteWindow.exceedsLimit(ChipTier.ELITE, 8L));
+        assertEquals(4.0D, ironWindow.averagePerTick(8L));
+        assertEquals(10.0D, goldWindow.averagePerTick(8L));
+        assertFalse(ironWindow.exceedsLimit(ChipTier.IRON, 8L));
+        assertFalse(goldWindow.exceedsLimit(ChipTier.GOLD, 8L));
 
-        advancedWindow.recordPulse(8L);
-        eliteWindow.recordPulse(8L);
+        ironWindow.recordPulse(8L);
+        goldWindow.recordPulse(8L);
 
-        assertTrue(advancedWindow.exceedsLimit(ChipTier.ADVANCED, 8L));
-        assertTrue(eliteWindow.exceedsLimit(ChipTier.ELITE, 8L));
+        assertTrue(ironWindow.exceedsLimit(ChipTier.IRON, 8L));
+        assertTrue(goldWindow.exceedsLimit(ChipTier.GOLD, 8L));
     }
 
     /**
@@ -84,9 +84,9 @@ class PulseWindowTest {
         PulseWindow window = new PulseWindow();
         recordPulsesAtSameTick(window, 21, 0L);
 
-        assertTrue(window.exceedsLimit(ChipTier.BASIC, 0L));
+        assertTrue(window.exceedsLimit(ChipTier.COPPER, 0L));
         assertEquals(0.0D, window.averagePerTick(20L));
-        assertFalse(window.exceedsLimit(ChipTier.BASIC, 20L));
+        assertFalse(window.exceedsLimit(ChipTier.COPPER, 20L));
     }
 
     /**
@@ -100,7 +100,7 @@ class PulseWindowTest {
         window.reset();
 
         assertEquals(0.0D, window.averagePerTick(0L));
-        assertFalse(window.exceedsLimit(ChipTier.BASIC, 0L));
+        assertFalse(window.exceedsLimit(ChipTier.COPPER, 0L));
     }
 
     /**

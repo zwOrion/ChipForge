@@ -47,7 +47,7 @@ public final class LogicChipBlock extends BaseEntityBlock {
      * <p>当前方块实例通过注册表按等级创建，不依赖方块状态 Codec 还原等级；这里保留 Codec 是为了满足
      * Minecraft 方块基类约束。真正的等级来源仍以注册出的具体方块实例为准。</p>
      */
-    public static final MapCodec<LogicChipBlock> CODEC = simpleCodec(properties -> new LogicChipBlock(ChipTier.BASIC, properties));
+    public static final MapCodec<LogicChipBlock> CODEC = simpleCodec(properties -> new LogicChipBlock(ChipTier.COPPER, properties));
 
     /**
      * 挖掘方块时给玩家增加的饥饿消耗。
@@ -262,15 +262,15 @@ public final class LogicChipBlock extends BaseEntityBlock {
      */
     private static void dropBurntMaterials(Level level, BlockPos pos, ChipTier tier) {
         switch (tier) {
-            case BASIC -> {
+            case COPPER -> {
                 popResource(level, pos, new ItemStack(Items.REDSTONE, 1));
                 popResource(level, pos, new ItemStack(Items.COPPER_NUGGET, 2));
             }
-            case ADVANCED -> {
+            case IRON -> {
                 popResource(level, pos, new ItemStack(Items.REDSTONE, 2));
                 popResource(level, pos, new ItemStack(Items.IRON_NUGGET, 2));
             }
-            case ELITE -> {
+            case GOLD -> {
                 popResource(level, pos, new ItemStack(Items.REDSTONE, 3));
                 popResource(level, pos, new ItemStack(Items.GOLD_NUGGET, 2));
             }

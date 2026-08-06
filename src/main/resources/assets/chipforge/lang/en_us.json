@@ -1,8 +1,8 @@
 {
   "itemGroup.chipforge": "ChipForge",
-  "block.chipforge.basic_logic_chip": "Basic Logic Chip",
-  "block.chipforge.advanced_logic_chip": "Advanced Logic Chip",
-  "block.chipforge.elite_logic_chip": "Elite Logic Chip",
+  "block.chipforge.copper_logic_chip": "Copper Logic Chip",
+  "block.chipforge.iron_logic_chip": "Iron Logic Chip",
+  "block.chipforge.gold_logic_chip": "Gold Logic Chip",
   "item.chipforge.architect_goggles": "Architect Goggles",
   "screen.chipforge.chip_editor": "Chip Editor",
   "screen.chipforge.chip_viewer": "Chip Viewer",

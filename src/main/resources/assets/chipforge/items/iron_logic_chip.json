@@ -1,6 +1,6 @@
 {
   "model": {
     "type": "minecraft:model",
-    "model": "chipforge:block/basic_logic_chip"
+    "model": "chipforge:block/iron_logic_chip"
   }
 }

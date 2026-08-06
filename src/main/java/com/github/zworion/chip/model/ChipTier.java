@@ -11,19 +11,19 @@ import java.util.Optional;
  */
 public enum ChipTier {
     /**
-     * 初级芯片：适合最小规模组合逻辑，频率上限为 20 次输入脉冲/秒。
+     * 铜基芯片：适合最小规模组合逻辑，频率上限为 20 次输入脉冲/秒。
      */
-    BASIC("basic", "初级芯片", 20, 20, 3),
+    COPPER("copper", "铜基芯片", 20, 20, 3),
 
     /**
-     * 中级芯片：承载中等复杂度逻辑，频率上限为 80 次输入脉冲/秒。
+     * 铁基芯片：承载中等复杂度逻辑，频率上限为 80 次输入脉冲/秒。
      */
-    ADVANCED("advanced", "中级芯片", 50, 80, 5),
+    IRON("iron", "铁基芯片", 50, 80, 5),
 
     /**
-     * 高级芯片：承载高复杂度逻辑，频率上限为 200 次输入脉冲/秒。
+     * 金基芯片：承载高复杂度逻辑，频率上限为 200 次输入脉冲/秒。
      */
-    ELITE("elite", "高级芯片", 120, 200, 8);
+    GOLD("gold", "金基芯片", 120, 200, 8);
 
     /**
      * 稳定持久化名称。
@@ -134,7 +134,7 @@ public enum ChipTier {
     /**
      * 从持久化字符串恢复芯片等级。
      *
-     * @param value NBT/JSON 中读取到的等级字符串，兼容稳定名称和历史枚举名。
+     * @param value NBT/JSON 中读取到的等级字符串，兼容稳定名称和当前枚举名。
      * @return 匹配到的芯片等级；无法识别时返回空，调用方负责安全降级或拒绝加载。
      */
     public static Optional<ChipTier> fromSerializedName(String value) {

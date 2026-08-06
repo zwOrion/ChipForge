@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "chipforge:block/iron_logic_chip"
+    }
+  }
+}

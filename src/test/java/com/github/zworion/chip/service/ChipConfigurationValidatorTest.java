@@ -36,22 +36,22 @@ class ChipConfigurationValidatorTest {
             .withMode(Direction.SOUTH, FaceMode.OUTPUT);
 
     /**
-     * 初级芯片复杂度正好等于 20 时应通过校验。
+     * 铜基芯片复杂度正好等于 20 时应通过校验。
      */
     @Test
-    void basicChipAllowsComplexityEqualToLimit() {
-        ChipConfigurationValidation validation = validate(ChipTier.BASIC, chainedMapGraph(4));
+    void copperChipAllowsComplexityEqualToLimit() {
+        ChipConfigurationValidation validation = validate(ChipTier.COPPER, chainedMapGraph(4));
 
         assertTrue(validation.valid());
-        assertEquals(ChipTier.BASIC.complexityLimit(), validation.complexity());
+        assertEquals(ChipTier.COPPER.complexityLimit(), validation.complexity());
     }
 
     /**
-     * 初级芯片复杂度超过 20 时应被拒绝，并返回可展示的中文错误。
+     * 铜基芯片复杂度超过 20 时应被拒绝，并返回可展示的中文错误。
      */
     @Test
-    void basicChipRejectsComplexityAboveLimit() {
-        ChipConfigurationValidation validation = validate(ChipTier.BASIC, chainedMapGraph(5));
+    void copperChipRejectsComplexityAboveLimit() {
+        ChipConfigurationValidation validation = validate(ChipTier.COPPER, chainedMapGraph(5));
 
         assertFalse(validation.valid());
         assertEquals(0, validation.complexity());
@@ -59,11 +59,11 @@ class ChipConfigurationValidatorTest {
     }
 
     /**
-     * 同一张 25 复杂度图在中级芯片 50 上限内应通过校验，证明规则按芯片等级生效。
+     * 同一张 25 复杂度图在铁基芯片 50 上限内应通过校验，证明规则按芯片等级生效。
      */
     @Test
-    void advancedChipAllowsGraphRejectedByBasicTier() {
-        ChipConfigurationValidation validation = validate(ChipTier.ADVANCED, chainedMapGraph(5));
+    void ironChipAllowsGraphRejectedByCopperTier() {
+        ChipConfigurationValidation validation = validate(ChipTier.IRON, chainedMapGraph(5));
 
         assertTrue(validation.valid());
         assertEquals(25, validation.complexity());
@@ -74,7 +74,7 @@ class ChipConfigurationValidatorTest {
      */
     @Test
     void rejectsZeroThreshold() {
-        ChipSnapshot current = ChipSnapshot.newDraft(ChipTier.BASIC);
+        ChipSnapshot current = ChipSnapshot.newDraft(ChipTier.COPPER);
 
         ChipConfigurationValidation validation = ChipConfigurationValidator.validate(
                 current,

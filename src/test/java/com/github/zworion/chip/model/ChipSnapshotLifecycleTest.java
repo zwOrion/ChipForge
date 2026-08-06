@@ -57,7 +57,7 @@ class ChipSnapshotLifecycleTest {
         ChipSnapshot burnt = sealed.burnt(BurnReason.LIFETIME);
 
         assertEquals(ChipStatus.BURNT, burnt.status());
-        assertEquals(ChipTier.BASIC, burnt.tier());
+        assertEquals(ChipTier.COPPER, burnt.tier());
         assertEquals(7, burnt.lastSealedComplexity());
         assertEquals("", burnt.name());
         assertEquals(0, burnt.threshold());
@@ -78,7 +78,7 @@ class ChipSnapshotLifecycleTest {
         FaceConfig faceConfig = FaceConfig.allDisabled()
                 .withMode(Direction.NORTH, FaceMode.INPUT)
                 .withMode(Direction.SOUTH, FaceMode.OUTPUT);
-        return ChipSnapshot.newDraft(ChipTier.BASIC)
+        return ChipSnapshot.newDraft(ChipTier.COPPER)
                 .withDraftData("测试芯片", 8, faceConfig, LogicGraph.empty());
     }
 }

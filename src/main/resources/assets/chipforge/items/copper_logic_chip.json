@@ -1,6 +1,6 @@
 {
   "model": {
     "type": "minecraft:model",
-    "model": "chipforge:block/advanced_logic_chip"
+    "model": "chipforge:block/copper_logic_chip"
   }
 }

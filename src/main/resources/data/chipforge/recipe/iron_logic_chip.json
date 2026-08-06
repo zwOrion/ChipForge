@@ -1,8 +1,8 @@
-{
+﻿{
   "type": "minecraft:crafting_shaped",
   "category": "redstone",
   "key": {
-    "B": "chipforge:basic_logic_chip",
+    "B": "chipforge:copper_logic_chip",
     "I": "minecraft:iron_ingot",
     "Q": "minecraft:quartz",
     "R": "minecraft:redstone"
@@ -14,6 +14,6 @@
   ],
   "result": {
     "count": 1,
-    "id": "chipforge:advanced_logic_chip"
+    "id": "chipforge:iron_logic_chip"
   }
 }

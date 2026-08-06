@@ -25,7 +25,7 @@ class ChipBlockEntityStateTest {
      */
     @Test
     void draftSnapshotConvertsToZeroOutputWithoutRecompute() {
-        ChipSnapshot draft = ChipSnapshot.newDraft(ChipTier.BASIC);
+        ChipSnapshot draft = ChipSnapshot.newDraft(ChipTier.COPPER);
 
         ChipBlockEntityState state = ChipBlockEntityState.fromSnapshot(draft);
 
@@ -41,7 +41,7 @@ class ChipBlockEntityStateTest {
      */
     @Test
     void sealedSnapshotConvertsToZeroOutputAndRequiresRecompute() {
-        ChipSnapshot sealed = ChipSnapshot.newDraft(ChipTier.ADVANCED).sealed(0);
+        ChipSnapshot sealed = ChipSnapshot.newDraft(ChipTier.IRON).sealed(0);
 
         ChipBlockEntityState state = ChipBlockEntityState.fromSnapshot(sealed);
 
@@ -58,8 +58,8 @@ class ChipBlockEntityStateTest {
     @Test
     void burntSnapshotKeepsMetadataButDoesNotRequireRecompute() {
         ChipSnapshot burnt = ChipSnapshot.burntSnapshot(
-                ChipSnapshot.newDraft(ChipTier.ELITE).chipId(),
-                ChipTier.ELITE,
+                ChipSnapshot.newDraft(ChipTier.GOLD).chipId(),
+                ChipTier.GOLD,
                 12,
                 BurnReason.OVERCLOCK
         );
@@ -69,7 +69,7 @@ class ChipBlockEntityStateTest {
         assertSame(burnt, state.snapshot());
         assertEquals(ChipStatus.BURNT, state.snapshot().status());
         assertTrue(state.snapshot().burntMetadata().isPresent());
-        assertEquals(ChipTier.ELITE, state.snapshot().burntMetadata().get().tier());
+        assertEquals(ChipTier.GOLD, state.snapshot().burntMetadata().get().tier());
         assertEquals(12, state.snapshot().burntMetadata().get().complexity());
         assertEquals(BurnReason.OVERCLOCK, state.snapshot().burntMetadata().get().burnReason());
         assertZeroOutput(state.currentOutput());
