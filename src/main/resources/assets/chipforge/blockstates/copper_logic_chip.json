@@ -1,7 +1,174 @@
-{
-  "variants": {
-    "": {
-      "model": "chipforge:block/copper_logic_chip"
-    }
-  }
+﻿{
+    "multipart":  [
+                      {
+                          "when":  {
+                                       "burnt":  "true"
+                                   },
+                          "apply":  {
+                                        "model":  "chipforge:block/copper_logic_chip_burnt"
+                                    }
+                      },
+                      {
+                          "when":  {
+                                       "burnt":  "false",
+                                       "down":  "disabled"
+                                   },
+                          "apply":  {
+                                        "model":  "chipforge:block/face/chip_copper_disabled_down"
+                                    }
+                      },
+                      {
+                          "when":  {
+                                       "burnt":  "false",
+                                       "down":  "input"
+                                   },
+                          "apply":  {
+                                        "model":  "chipforge:block/face/chip_copper_input_down"
+                                    }
+                      },
+                      {
+                          "when":  {
+                                       "burnt":  "false",
+                                       "down":  "output"
+                                   },
+                          "apply":  {
+                                        "model":  "chipforge:block/face/chip_copper_output_down"
+                                    }
+                      },
+                      {
+                          "when":  {
+                                       "burnt":  "false",
+                                       "up":  "disabled"
+                                   },
+                          "apply":  {
+                                        "model":  "chipforge:block/face/chip_copper_disabled_up"
+                                    }
+                      },
+                      {
+                          "when":  {
+                                       "burnt":  "false",
+                                       "up":  "input"
+                                   },
+                          "apply":  {
+                                        "model":  "chipforge:block/face/chip_copper_input_up"
+                                    }
+                      },
+                      {
+                          "when":  {
+                                       "burnt":  "false",
+                                       "up":  "output"
+                                   },
+                          "apply":  {
+                                        "model":  "chipforge:block/face/chip_copper_output_up"
+                                    }
+                      },
+                      {
+                          "when":  {
+                                       "burnt":  "false",
+                                       "north":  "disabled"
+                                   },
+                          "apply":  {
+                                        "model":  "chipforge:block/face/chip_copper_disabled_north"
+                                    }
+                      },
+                      {
+                          "when":  {
+                                       "burnt":  "false",
+                                       "north":  "input"
+                                   },
+                          "apply":  {
+                                        "model":  "chipforge:block/face/chip_copper_input_north"
+                                    }
+                      },
+                      {
+                          "when":  {
+                                       "burnt":  "false",
+                                       "north":  "output"
+                                   },
+                          "apply":  {
+                                        "model":  "chipforge:block/face/chip_copper_output_north"
+                                    }
+                      },
+                      {
+                          "when":  {
+                                       "burnt":  "false",
+                                       "south":  "disabled"
+                                   },
+                          "apply":  {
+                                        "model":  "chipforge:block/face/chip_copper_disabled_south"
+                                    }
+                      },
+                      {
+                          "when":  {
+                                       "burnt":  "false",
+                                       "south":  "input"
+                                   },
+                          "apply":  {
+                                        "model":  "chipforge:block/face/chip_copper_input_south"
+                                    }
+                      },
+                      {
+                          "when":  {
+                                       "burnt":  "false",
+                                       "south":  "output"
+                                   },
+                          "apply":  {
+                                        "model":  "chipforge:block/face/chip_copper_output_south"
+                                    }
+                      },
+                      {
+                          "when":  {
+                                       "burnt":  "false",
+                                       "west":  "disabled"
+                                   },
+                          "apply":  {
+                                        "model":  "chipforge:block/face/chip_copper_disabled_west"
+                                    }
+                      },
+                      {
+                          "when":  {
+                                       "burnt":  "false",
+                                       "west":  "input"
+                                   },
+                          "apply":  {
+                                        "model":  "chipforge:block/face/chip_copper_input_west"
+                                    }
+                      },
+                      {
+                          "when":  {
+                                       "burnt":  "false",
+                                       "west":  "output"
+                                   },
+                          "apply":  {
+                                        "model":  "chipforge:block/face/chip_copper_output_west"
+                                    }
+                      },
+                      {
+                          "when":  {
+                                       "burnt":  "false",
+                                       "east":  "disabled"
+                                   },
+                          "apply":  {
+                                        "model":  "chipforge:block/face/chip_copper_disabled_east"
+                                    }
+                      },
+                      {
+                          "when":  {
+                                       "burnt":  "false",
+                                       "east":  "input"
+                                   },
+                          "apply":  {
+                                        "model":  "chipforge:block/face/chip_copper_input_east"
+                                    }
+                      },
+                      {
+                          "when":  {
+                                       "burnt":  "false",
+                                       "east":  "output"
+                                   },
+                          "apply":  {
+                                        "model":  "chipforge:block/face/chip_copper_output_east"
+                                    }
+                      }
+                  ]
 }

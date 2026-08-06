@@ -5,6 +5,8 @@ import com.github.zworion.chip.model.ChipSnapshot;
 import com.github.zworion.chip.model.ChipStatus;
 import com.github.zworion.chip.model.ChipTier;
 import com.github.zworion.chip.codec.ChipNbtCodec;
+import com.github.zworion.chip.model.FaceMode;
+import com.github.zworion.chip.item.ChipRotationToolItem;
 import com.github.zworion.logic.DefaultLogicGraphEngine;
 import com.github.zworion.logic.LogicGraphEngine;
 import com.github.zworion.network.codec.LogicGraphStreamCodec;
@@ -25,10 +27,14 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BaseEntityBlock;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.redstone.Orientation;
 import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.phys.BlockHitResult;
@@ -48,6 +54,44 @@ public final class LogicChipBlock extends BaseEntityBlock {
      * Minecraft 方块基类约束。真正的等级来源仍以注册出的具体方块实例为准。</p>
      */
     public static final MapCodec<LogicChipBlock> CODEC = simpleCodec(properties -> new LogicChipBlock(ChipTier.COPPER, properties));
+
+    /**
+     * 方块是否处于熔毁视觉状态。
+     *
+     * <p>真实业务状态仍以 BlockEntity 中的 ChipSnapshot 为准；该属性只服务于方块模型选择。
+     * 熔毁时六面统一显示熔毁贴图，因此模型 JSON 会优先按该属性渲染整块方块。</p>
+     */
+    public static final BooleanProperty BURNT = BooleanProperty.create("burnt");
+
+    /**
+     * 下方面的视觉模式属性。
+     */
+    public static final EnumProperty<FaceMode> DOWN = EnumProperty.create("down", FaceMode.class);
+
+    /**
+     * 上方面的视觉模式属性。
+     */
+    public static final EnumProperty<FaceMode> UP = EnumProperty.create("up", FaceMode.class);
+
+    /**
+     * 北面的视觉模式属性。
+     */
+    public static final EnumProperty<FaceMode> NORTH = EnumProperty.create("north", FaceMode.class);
+
+    /**
+     * 南面的视觉模式属性。
+     */
+    public static final EnumProperty<FaceMode> SOUTH = EnumProperty.create("south", FaceMode.class);
+
+    /**
+     * 西面的视觉模式属性。
+     */
+    public static final EnumProperty<FaceMode> WEST = EnumProperty.create("west", FaceMode.class);
+
+    /**
+     * 东面的视觉模式属性。
+     */
+    public static final EnumProperty<FaceMode> EAST = EnumProperty.create("east", FaceMode.class);
 
     /**
      * 挖掘方块时给玩家增加的饥饿消耗。
@@ -79,6 +123,14 @@ public final class LogicChipBlock extends BaseEntityBlock {
     public LogicChipBlock(ChipTier tier, BlockBehaviour.Properties properties) {
         super(properties);
         this.tier = tier;
+        registerDefaultState(stateDefinition.any()
+                .setValue(BURNT, false)
+                .setValue(DOWN, FaceMode.DISABLED)
+                .setValue(UP, FaceMode.DISABLED)
+                .setValue(NORTH, FaceMode.DISABLED)
+                .setValue(SOUTH, FaceMode.DISABLED)
+                .setValue(WEST, FaceMode.DISABLED)
+                .setValue(EAST, FaceMode.DISABLED));
     }
 
     /**
@@ -101,6 +153,68 @@ public final class LogicChipBlock extends BaseEntityBlock {
     }
 
     /**
+     * 把芯片快照转换为仅用于渲染的方块状态。
+     *
+     * <p>六面配置仍由 NBT 中的 FaceConfig 持久化，BlockState 只是客户端模型选择缓存。
+     * 熔毁芯片会清空可恢复逻辑数据，模型层只需要知道 burnt=true；面模式保留禁用值，避免熔毁状态下
+     * blockstate 继续暴露旧引脚配置。</p>
+     *
+     * @param current 当前方块状态，必须属于当前逻辑芯片方块。
+     * @param snapshot 当前芯片静态快照。
+     * @return 与快照一致的视觉方块状态。
+     */
+    public static BlockState visualStateForSnapshot(BlockState current, ChipSnapshot snapshot) {
+        BlockState visualState = current
+                .setValue(BURNT, snapshot.status() == ChipStatus.BURNT)
+                .setValue(DOWN, FaceMode.DISABLED)
+                .setValue(UP, FaceMode.DISABLED)
+                .setValue(NORTH, FaceMode.DISABLED)
+                .setValue(SOUTH, FaceMode.DISABLED)
+                .setValue(WEST, FaceMode.DISABLED)
+                .setValue(EAST, FaceMode.DISABLED);
+        if (snapshot.status() == ChipStatus.BURNT) {
+            return visualState;
+        }
+        return visualState
+                .setValue(DOWN, snapshot.faceConfig().mode(Direction.DOWN))
+                .setValue(UP, snapshot.faceConfig().mode(Direction.UP))
+                .setValue(NORTH, snapshot.faceConfig().mode(Direction.NORTH))
+                .setValue(SOUTH, snapshot.faceConfig().mode(Direction.SOUTH))
+                .setValue(WEST, snapshot.faceConfig().mode(Direction.WEST))
+                .setValue(EAST, snapshot.faceConfig().mode(Direction.EAST));
+    }
+
+    /**
+     * 将物理方向映射到对应的方块状态属性。
+     *
+     * @param direction 需要更新或查询的芯片物理面方向。
+     * @return 与该方向同名的 FaceMode 方块状态属性。
+     */
+    public static EnumProperty<FaceMode> faceProperty(Direction direction) {
+        return switch (direction) {
+            case DOWN -> DOWN;
+            case UP -> UP;
+            case NORTH -> NORTH;
+            case SOUTH -> SOUTH;
+            case WEST -> WEST;
+            case EAST -> EAST;
+        };
+    }
+
+    /**
+     * 注册芯片方块使用的视觉状态属性。
+     *
+     * <p>业务配置仍保存在 BlockEntity NBT 中；这里注册的属性只让资源系统能够根据六面模式和熔毁状态
+     * 选择贴图。新增属性时必须同步 blockstate JSON，否则资源加载会缺少模型分支。</p>
+     *
+     * @param builder 方块状态定义构建器。
+     */
+    @Override
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+        builder.add(BURNT, DOWN, UP, NORTH, SOUTH, WEST, EAST);
+    }
+
+    /**
      * 创建逻辑芯片 BlockEntity。
      *
      * @param pos 方块坐标。
@@ -115,7 +229,7 @@ public final class LogicChipBlock extends BaseEntityBlock {
     /**
      * 处理玩家右键芯片方块。
      *
-     * <p>草稿芯片打开编辑入口，已固化芯片打开查看入口，熔毁芯片不响应。
+     * <p>旋转工具会优先拦截并重排六面配置；草稿芯片打开编辑入口，已固化芯片打开查看入口，熔毁芯片不响应。
      * 当前阶段 GUI 只是状态交互骨架，完整编辑画布和保存/固化动作会在后续阶段实现。</p>
      *
      * @param stack 玩家手持物品。
@@ -129,6 +243,9 @@ public final class LogicChipBlock extends BaseEntityBlock {
      */
     @Override
     protected InteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+        if (stack.getItem() instanceof ChipRotationToolItem rotationToolItem) {
+            return rotationToolItem.rotateOnChip(level, pos, hit.getDirection());
+        }
         return handleChipUse(level, pos, player);
     }
 

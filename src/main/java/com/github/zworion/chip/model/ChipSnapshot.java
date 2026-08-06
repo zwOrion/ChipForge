@@ -1,6 +1,7 @@
 package com.github.zworion.chip.model;
 
 import com.github.zworion.logic.model.LogicGraph;
+import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -214,6 +215,32 @@ public record ChipSnapshot(
                 cureCount,
                 lastSealedComplexity,
                 faceConfig,
+                graph,
+                Optional.empty()
+        );
+    }
+
+    /**
+     * 围绕指定方块面旋转六面配置。
+     *
+     * <p>该操作只改变芯片的物理引脚朝向，不改变逻辑图、阈值、固化次数、等级和状态。
+     * 常用于旋转工具：玩家把同一块芯片从“东侧输入、西侧输出”调整成“上侧输出、下侧输入”这类朝向。</p>
+     *
+     * @param clickedFace 玩家点击到的方块面。
+     * @return 保持其他字段不变、仅六面配置旋转后的新快照。
+     */
+    public ChipSnapshot rotatedFaces(Direction clickedFace) {
+        ensureNotBurnt();
+        return new ChipSnapshot(
+                schemaVersion,
+                chipId,
+                tier,
+                status,
+                name,
+                threshold,
+                cureCount,
+                lastSealedComplexity,
+                faceConfig.rotatedClockwiseAround(clickedFace),
                 graph,
                 Optional.empty()
         );

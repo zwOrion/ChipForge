@@ -6,6 +6,8 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
+import com.github.zworion.chip.item.ChipRotationToolItem;
+
 import static com.github.zworion.ChipForge.MODID;
 
 /**
@@ -66,6 +68,17 @@ public final class ModItems {
     public static final DeferredItem<Item> ARCHITECT_GOGGLES = ITEMS.registerItem(
             "architect_goggles",
             Item::new,
+            properties -> properties.stacksTo(1)
+    );
+
+    /**
+     * 芯片旋转工具。
+     *
+     * <p>该工具用于把芯片的六面配置围绕点击面顺时针轮转，方便玩家把同一块芯片复用到不同朝向。</p>
+     */
+    public static final DeferredItem<ChipRotationToolItem> CHIP_ROTATION_TOOL = ITEMS.registerItem(
+            "chip_rotation_tool",
+            ChipRotationToolItem::new,
             properties -> properties.stacksTo(1)
     );
 

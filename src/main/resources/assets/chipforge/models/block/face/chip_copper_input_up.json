@@ -1,0 +1,26 @@
+﻿{
+    "textures":  {
+                     "particle":  "chipforge:block/chip_copper_input_up",
+                     "face":  "chipforge:block/chip_copper_input_up"
+                 },
+    "elements":  [
+                     {
+                         "from":  [
+                                      0,
+                                      0,
+                                      0
+                                  ],
+                         "to":  [
+                                    16,
+                                    16,
+                                    16
+                                ],
+                         "faces":  {
+                                       "up":  {
+                                                  "texture":  "#face",
+                                                  "cullface":  "up"
+                                              }
+                                   }
+                     }
+                 ]
+}

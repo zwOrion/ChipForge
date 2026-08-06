@@ -1,6 +1,12 @@
-{
-  "parent": "minecraft:block/cube_all",
-  "textures": {
-    "all": "minecraft:block/copper_block"
-  }
+﻿{
+    "parent":  "minecraft:block/cube",
+    "textures":  {
+                     "particle":  "chipforge:block/chip_copper_disabled_north",
+                     "down":  "chipforge:block/chip_copper_disabled_down",
+                     "up":  "chipforge:block/chip_copper_disabled_up",
+                     "north":  "chipforge:block/chip_copper_disabled_north",
+                     "south":  "chipforge:block/chip_copper_disabled_south",
+                     "west":  "chipforge:block/chip_copper_disabled_west",
+                     "east":  "chipforge:block/chip_copper_disabled_east"
+                 }
 }

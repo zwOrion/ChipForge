@@ -313,7 +313,7 @@ public record CureChipPayload(
      * @param chipBlockEntity 已固化的芯片 BlockEntity。
      */
     private static void recomputeAndNotify(ServerLevel level, BlockPos blockPos, LogicChipBlockEntity chipBlockEntity) {
-        if (!chipBlockEntity.recomputeOutput(level)) {
+        if (!chipBlockEntity.refreshOutputAfterConfigurationChange(level)) {
             return;
         }
         BlockState state = level.getBlockState(blockPos);

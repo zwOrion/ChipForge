@@ -81,5 +81,6 @@
   "message.chipforge.chip.cure_failed.invalid_target": "芯片固化失败：目标芯片不存在",
   "message.chipforge.chip.cure_failed.not_draft": "芯片固化失败：只有草稿状态可以固化",
   "message.chipforge.chip.cure_failed.reason": "芯片固化失败：%s",
-  "message.chipforge.chip.cure_failed.missing_material": "芯片固化失败：缺少材料 %s x%s"
+  "message.chipforge.chip.cure_failed.missing_material": "芯片固化失败：缺少材料 %s x%s",
+  "item.chipforge.chip_rotation_tool": "芯片旋转工具"
 }

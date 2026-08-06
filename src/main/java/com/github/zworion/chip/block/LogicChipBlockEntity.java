@@ -17,6 +17,7 @@ import com.github.zworion.runtime.signal.SignalVector;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
@@ -125,7 +126,29 @@ public final class LogicChipBlockEntity extends BlockEntity {
         inputBaselineReady = state.inputBaselineReady();
         if (markChanged) {
             setChanged();
+            syncVisualBlockState();
         }
+    }
+
+    /**
+     * 将 BlockEntity 中的芯片快照同步到方块状态，驱动客户端模型贴图刷新。
+     *
+     * <p>方块状态只缓存 burnt 和六面 FaceMode，用于资源系统选择模型；真正的芯片配置仍以 snapshot/NBT 为准。
+     * 这里只在服务端普通状态变更路径执行，避免客户端自行写世界，也避免加载阶段在 level 尚未绑定时触发方块状态更新。</p>
+     */
+    private void syncVisualBlockState() {
+        if (level == null || level.isClientSide()) {
+            return;
+        }
+        BlockState currentState = getBlockState();
+        if (!(currentState.getBlock() instanceof LogicChipBlock)) {
+            return;
+        }
+        BlockState visualState = LogicChipBlock.visualStateForSnapshot(currentState, snapshot);
+        if (visualState.equals(currentState)) {
+            return;
+        }
+        level.setBlock(worldPosition, visualState, Block.UPDATE_CLIENTS);
     }
 
     /**
@@ -162,6 +185,33 @@ public final class LogicChipBlockEntity extends BlockEntity {
         if (shouldBurnForOverclock(input, level.getGameTime())) {
             return burn(BurnReason.OVERCLOCK);
         }
+
+        SignalVector nextOutput = computeOutput(input);
+        if (nextOutput.equals(currentOutput)) {
+            return false;
+        }
+        currentOutput = nextOutput;
+        return true;
+    }
+
+    /**
+     * 在芯片配置变化后重新建立输入基线并立刻重算输出。
+     *
+     * <p>该入口用于固化、旋转和存档恢复这类“配置变了，但这不是一次新的输入脉冲”的场景。
+     * 它不会把当前输入变化记入频率窗口，只会把当前输入当成新的基线并立即计算输出，
+     * 让已固化芯片在配置变化后马上恢复对外供电。</p>
+     *
+     * @param level 当前世界。
+     * @return 输出信号发生变化时返回 true。
+     */
+    public boolean refreshOutputAfterConfigurationChange(Level level) {
+        if (snapshot.status() != ChipStatus.SEALED) {
+            return clearOutputIfNeeded();
+        }
+
+        SignalVector input = readConfiguredInputs(level);
+        lastInput = input;
+        inputBaselineReady = true;
 
         SignalVector nextOutput = computeOutput(input);
         if (nextOutput.equals(currentOutput)) {
@@ -318,6 +368,14 @@ public final class LogicChipBlockEntity extends BlockEntity {
     protected void loadAdditional(ValueInput input) {
         super.loadAdditional(input);
         applySnapshot(ChipNbtCodec.readOrNewDraft(input, tierFor(getBlockState())), false);
+        /*
+         * 物品携带 NBT 重新放置或旧区块加载时，方块状态可能仍是默认视觉属性。
+         * 这里只把已读取的快照同步到模型缓存，不改变 snapshot 业务数据本身。
+         */
+        syncVisualBlockState();
+        if (level != null && !level.isClientSide()) {
+            refreshOutputAfterConfigurationChange(level);
+        }
     }
 
     /**

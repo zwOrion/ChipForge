@@ -1,0 +1,26 @@
+﻿{
+    "textures":  {
+                     "particle":  "chipforge:block/chip_gold_input_south",
+                     "face":  "chipforge:block/chip_gold_input_south"
+                 },
+    "elements":  [
+                     {
+                         "from":  [
+                                      0,
+                                      0,
+                                      0
+                                  ],
+                         "to":  [
+                                    16,
+                                    16,
+                                    16
+                                ],
+                         "faces":  {
+                                       "south":  {
+                                                     "texture":  "#face",
+                                                     "cullface":  "south"
+                                                 }
+                                   }
+                     }
+                 ]
+}

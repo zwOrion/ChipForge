@@ -81,5 +81,6 @@
   "message.chipforge.chip.cure_failed.invalid_target": "Failed to cure chip: target chip does not exist",
   "message.chipforge.chip.cure_failed.not_draft": "Failed to cure chip: only draft chips can be cured",
   "message.chipforge.chip.cure_failed.reason": "Failed to cure chip: %s",
-  "message.chipforge.chip.cure_failed.missing_material": "Failed to cure chip: missing %s x%s"
+  "message.chipforge.chip.cure_failed.missing_material": "Failed to cure chip: missing %s x%s",
+  "item.chipforge.chip_rotation_tool": "Chip Rotation Tool"
 }

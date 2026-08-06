@@ -95,6 +95,51 @@ public record FaceConfig(Map<Direction, FaceMode> modes) {
     }
 
     /**
+     * 围绕指定点击面执行一次顺时针旋转。
+     *
+     * <p>这里的“顺时针”以玩家点击该面时的外侧视角为准：点击哪一面，就把哪一面和对向面当作轴心，
+     * 其余四个方向按固定环形顺序整体轮转 90 度。该方法只改外部引脚朝向，不改变每个面的输入、输出、禁用语义。</p>
+     *
+     * @param clickedFace 玩家点击到的方块面。
+     * @return 旋转后的新六面配置。
+     */
+    public FaceConfig rotatedClockwiseAround(Direction clickedFace) {
+        Objects.requireNonNull(clickedFace, "clickedFace");
+        EnumMap<Direction, FaceMode> rotated = new EnumMap<>(modes);
+        switch (clickedFace) {
+            case UP -> rotateCycle(rotated, Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST);
+            case DOWN -> rotateCycle(rotated, Direction.NORTH, Direction.WEST, Direction.SOUTH, Direction.EAST);
+            case NORTH -> rotateCycle(rotated, Direction.UP, Direction.WEST, Direction.DOWN, Direction.EAST);
+            case SOUTH -> rotateCycle(rotated, Direction.UP, Direction.EAST, Direction.DOWN, Direction.WEST);
+            case EAST -> rotateCycle(rotated, Direction.UP, Direction.NORTH, Direction.DOWN, Direction.SOUTH);
+            case WEST -> rotateCycle(rotated, Direction.UP, Direction.SOUTH, Direction.DOWN, Direction.NORTH);
+        }
+        return new FaceConfig(rotated);
+    }
+
+    /**
+     * 按顺时针环形关系轮转四个方向的配置值。
+     *
+     * <p>调用方已经决定好视角对应的方向序列，这里只负责把旧值按环形顺序搬运到新方向上。</p>
+     *
+     * @param target 需要写回的新配置容器。
+     * @param first 第一个方向。
+     * @param second 第二个方向。
+     * @param third 第三个方向。
+     * @param fourth 第四个方向。
+     */
+    private void rotateCycle(EnumMap<Direction, FaceMode> target, Direction first, Direction second, Direction third, Direction fourth) {
+        FaceMode firstMode = modes.get(first);
+        FaceMode secondMode = modes.get(second);
+        FaceMode thirdMode = modes.get(third);
+        FaceMode fourthMode = modes.get(fourth);
+        target.put(first, fourthMode);
+        target.put(second, firstMode);
+        target.put(third, secondMode);
+        target.put(fourth, thirdMode);
+    }
+
+    /**
      * 校验逻辑芯片可运行所需的最小面配置。
      *
      * @return 空列表代表通过校验；否则包含中文错误信息。

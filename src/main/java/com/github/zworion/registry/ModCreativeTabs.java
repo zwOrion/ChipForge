@@ -24,7 +24,7 @@ public final class ModCreativeTabs {
     /**
      * ChipForge 主创造模式物品栏。
      *
-     * <p>当前展示三档芯片和护目镜；后续工坊、回收站和工具物品注册后会继续加入 displayItems。</p>
+     * <p>当前展示三档芯片、护目镜和芯片旋转工具；后续工坊、回收站和更多工具物品注册后会继续加入 displayItems。</p>
      */
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> CHIPFORGE_TAB = CREATIVE_TABS.register(
             "chipforge",
@@ -37,6 +37,7 @@ public final class ModCreativeTabs {
                         output.accept(ModItems.IRON_LOGIC_CHIP.get());
                         output.accept(ModItems.GOLD_LOGIC_CHIP.get());
                         output.accept(ModItems.ARCHITECT_GOGGLES.get());
+                        output.accept(ModItems.CHIP_ROTATION_TOOL.get());
                     })
                     .build()
     );
