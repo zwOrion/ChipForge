@@ -2,6 +2,7 @@ package com.github.zworion.registry;
 
 import com.github.zworion.chip.block.LogicChipBlock;
 import com.github.zworion.chip.model.ChipTier;
+import com.github.zworion.testblock.block.FrequencyTestBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.neoforged.bus.api.IEventBus;
@@ -61,6 +62,17 @@ public final class ModBlocks {
     );
 
     /**
+     * 频率测试方块。
+     *
+     * <p>该方块只用于开发和手工验收，通过创造物品栏获取，不提供生存配方。</p>
+     */
+    public static final DeferredBlock<FrequencyTestBlock> FREQUENCY_TEST_BLOCK = BLOCKS.registerBlock(
+            "frequency_test_block",
+            FrequencyTestBlock::new,
+            () -> Block.Properties.of().strength(1.0F, 3.0F)
+    );
+
+    /**
      * 注册类不允许实例化。
      */
     private ModBlocks() {
@@ -85,6 +97,14 @@ public final class ModBlocks {
     private static BlockBehaviour.Properties chipProperties(float hardness, float resistance) {
         return Block.Properties.of()
                 .strength(hardness, resistance)
+                /*
+                 * 芯片方块不应该充当原版红石导体。
+                 *
+                 * <p>输入信号可以通过相邻方块的 getSignal 读取，输出信号也由 getSignal / getDirectSignal 提供。
+                 * 这里显式关闭导电，目的是阻断“输入侧把电通过方块本体串到其他侧面”的原版传导路径，
+                 * 避免熔毁态或禁用面出现南北上下误触发。</p>
+                 */
+                .isRedstoneConductor((state, level, pos) -> false)
                 .requiresCorrectToolForDrops();
     }
 }

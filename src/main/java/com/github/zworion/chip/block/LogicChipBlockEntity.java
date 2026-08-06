@@ -18,6 +18,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
@@ -60,9 +61,27 @@ public final class LogicChipBlockEntity extends BlockEntity {
      * 上一次参与频率判断的输入信号快照。
      *
      * <p>只包含配置为 INPUT 的物理面信号；输出面和禁用面在读取阶段已归零。
-     * 它用于判断本次邻居更新是否真的产生了芯片输入脉冲。</p>
+     * 它用于判断本次邻居更新是否出现 0 到有效电平的激活沿。</p>
      */
     private SignalVector lastInput = SignalVector.zero();
+
+    /**
+     * 上一次输入面相邻方块类型快照。
+     *
+     * <p>超频统计只应该统计“既有输入面收到红石信号变化”，不能把玩家放置红石线、拉杆、
+     * 频率测试方块等拓扑变化本身算作一次激活。这里记录输入面旁边的方块类型，
+     * 当类型发生变化时只刷新输入基线，不记录脉冲。</p>
+     */
+    private EnumMap<Direction, Block> lastInputNeighborBlocks = emptyInputNeighborBlocks();
+
+    /**
+     * 最近一次输入面拓扑变化所在的游戏 Tick。
+     *
+     * <p>原版红石线放置时可能在同一 Tick 内触发多轮形状更新和邻居更新。
+     * 一旦某个输入面邻居方块类型发生变化，本 Tick 内后续输入读取都只同步基线，
+     * 防止一次放置操作被重复解释成 0 -> 有效电平脉冲。</p>
+     */
+    private long lastInputTopologyChangeTick = Long.MIN_VALUE;
 
     /**
      * 是否已经建立输入基线。
@@ -181,12 +200,12 @@ public final class LogicChipBlockEntity extends BlockEntity {
             return clearOutputIfNeeded();
         }
 
-        SignalVector input = readConfiguredInputs(level);
-        if (shouldBurnForOverclock(input, level.getGameTime())) {
+        InputSample inputSample = readConfiguredInputs(level);
+        if (shouldBurnForOverclock(inputSample, level.getGameTime())) {
             return burn(BurnReason.OVERCLOCK);
         }
 
-        SignalVector nextOutput = computeOutput(input);
+        SignalVector nextOutput = computeOutput(inputSample.input());
         if (nextOutput.equals(currentOutput)) {
             return false;
         }
@@ -209,11 +228,12 @@ public final class LogicChipBlockEntity extends BlockEntity {
             return clearOutputIfNeeded();
         }
 
-        SignalVector input = readConfiguredInputs(level);
-        lastInput = input;
+        InputSample inputSample = readConfiguredInputs(level);
+        lastInput = inputSample.input();
+        lastInputNeighborBlocks = inputSample.neighborBlocks();
         inputBaselineReady = true;
 
-        SignalVector nextOutput = computeOutput(input);
+        SignalVector nextOutput = computeOutput(inputSample.input());
         if (nextOutput.equals(currentOutput)) {
             return false;
         }
@@ -239,26 +259,39 @@ public final class LogicChipBlockEntity extends BlockEntity {
     }
 
     /**
-     * 根据输入信号变化判断是否需要因超频熔毁。
+     * 根据输入有效激活次数判断是否需要因超频熔毁。
      *
-     * <p>需求定义“每次芯片输入端收到一次信号变化只计 1 次触发”。因此这里比较整份输入快照，
-     * 不关心同一次更新中有几个输入面变化，也不关心内部逻辑图触发了多少个元件。</p>
+     * <p>需求定义只统计“输入端从 0 进入有效电平”的次数。下降沿、有效电平之间的强度变化、
+     * 输出面和禁用面变化都不计入超频窗口。同一次邻居更新里即使多个输入面同时激活，也只计 1 次，
+     * 因为它们对应同一次外部激活事件。</p>
      *
-     * @param input 当前配置输入面的信号快照。
+     * @param inputSample 当前配置输入面的信号和邻居方块快照。
      * @param gameTime 当前服务端游戏时间 Tick。
-     * @return 当前 20 Tick 窗口平均脉冲数超过芯片等级上限时返回 true。
+     * @return 当前 20 Tick 窗口有效激活数超过芯片等级上限时返回 true。
      */
-    private boolean shouldBurnForOverclock(SignalVector input, long gameTime) {
+    private boolean shouldBurnForOverclock(InputSample inputSample, long gameTime) {
+        SignalVector input = inputSample.input();
         if (!inputBaselineReady) {
             lastInput = input;
+            lastInputNeighborBlocks = inputSample.neighborBlocks();
             inputBaselineReady = true;
             return false;
         }
-        if (input.equals(lastInput)) {
+
+        if (inputNeighborTopologyChanged(inputSample) || lastInputTopologyChangeTick == gameTime) {
+            lastInput = input;
+            lastInputNeighborBlocks = inputSample.neighborBlocks();
+            lastInputTopologyChangeTick = gameTime;
             return false;
         }
 
+        boolean activated = input.hasRisingActivationFrom(lastInput);
         lastInput = input;
+        lastInputNeighborBlocks = inputSample.neighborBlocks();
+        if (!activated) {
+            return false;
+        }
+
         pulseWindow.recordPulse(gameTime);
         return pulseWindow.exceedsLimit(snapshot.tier(), gameTime);
     }
@@ -301,6 +334,8 @@ public final class LogicChipBlockEntity extends BlockEntity {
     private void resetRuntimePulseState() {
         pulseWindow.reset();
         lastInput = SignalVector.zero();
+        lastInputNeighborBlocks = emptyInputNeighborBlocks();
+        lastInputTopologyChangeTick = Long.MIN_VALUE;
         inputBaselineReady = false;
     }
 
@@ -311,17 +346,42 @@ public final class LogicChipBlockEntity extends BlockEntity {
      * 确保它们不参与逻辑图外部输入。</p>
      *
      * @param level 当前世界。
-     * @return 六面输入信号快照。
+     * @return 六面输入信号和输入面邻居方块快照。
      */
-    private SignalVector readConfiguredInputs(Level level) {
+    private InputSample readConfiguredInputs(Level level) {
         EnumMap<Direction, Integer> inputs = new EnumMap<>(Direction.class);
+        EnumMap<Direction, Block> neighborBlocks = new EnumMap<>(Direction.class);
         for (Direction direction : Direction.values()) {
-            int signal = snapshot.faceConfig().mode(direction) == FaceMode.INPUT
-                    ? level.getSignal(worldPosition.relative(direction), direction)
+            BlockPos neighborPos = worldPosition.relative(direction);
+            boolean inputFace = snapshot.faceConfig().mode(direction) == FaceMode.INPUT;
+            int signal = inputFace
+                    ? level.getSignal(neighborPos, direction)
                     : SignalVector.MIN_SIGNAL;
             inputs.put(direction, signal);
+            neighborBlocks.put(direction, inputFace ? level.getBlockState(neighborPos).getBlock() : Blocks.AIR);
         }
-        return new SignalVector(inputs);
+        return new InputSample(new SignalVector(inputs), neighborBlocks);
+    }
+
+    /**
+     * 判断输入面相邻方块类型是否发生变化。
+     *
+     * <p>该判断只比较配置为 INPUT 的面。输出面和禁用面即使邻居变化，也不应该影响超频统计。
+     * 方块类型变化代表玩家在搭建或拆改电路拓扑，调用方应只重建输入基线，不应记录激活次数。</p>
+     *
+     * @param inputSample 当前输入采样。
+     * @return 任一输入面邻居方块类型变化时返回 true。
+     */
+    private boolean inputNeighborTopologyChanged(InputSample inputSample) {
+        for (Direction direction : Direction.values()) {
+            if (snapshot.faceConfig().mode(direction) != FaceMode.INPUT) {
+                continue;
+            }
+            if (lastInputNeighborBlocks.getOrDefault(direction, Blocks.AIR) != inputSample.neighborBlocks().get(direction)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -403,5 +463,42 @@ public final class LogicChipBlockEntity extends BlockEntity {
             case IRON -> ModBlockEntities.IRON_LOGIC_CHIP.get();
             case GOLD -> ModBlockEntities.GOLD_LOGIC_CHIP.get();
         };
+    }
+
+    /**
+     * 创建空的输入邻居方块类型快照。
+     *
+     * <p>六个方向都填充为空气，避免运行态重置后出现缺失 key。
+     * 非输入面也统一使用空气占位，因为它们不参与拓扑变化判定。</p>
+     *
+     * @return 六个方向都指向空气方块的可变 EnumMap。
+     */
+    private static EnumMap<Direction, Block> emptyInputNeighborBlocks() {
+        EnumMap<Direction, Block> blocks = new EnumMap<>(Direction.class);
+        for (Direction direction : Direction.values()) {
+            blocks.put(direction, Blocks.AIR);
+        }
+        return blocks;
+    }
+
+    /**
+     * 一次输入读取的完整采样结果。
+     *
+     * <p>信号向量用于逻辑图计算和脉冲判断；邻居方块类型用于区分“电路拓扑变化”和
+     * “既有输入源红石电平变化”。该记录只存在于服务端运行时，不进入 NBT。</p>
+     *
+     * @param input 六面输入信号，非输入面固定为 0。
+     * @param neighborBlocks 六面邻居方块类型，非输入面固定为空气。
+     */
+    private record InputSample(SignalVector input, EnumMap<Direction, Block> neighborBlocks) {
+        /**
+         * 校验输入采样结果。
+         *
+         * <p>记录类构造时只做空值检查，方向补齐由 readConfiguredInputs 统一保证。</p>
+         */
+        private InputSample {
+            java.util.Objects.requireNonNull(input, "input");
+            java.util.Objects.requireNonNull(neighborBlocks, "neighborBlocks");
+        }
     }
 }

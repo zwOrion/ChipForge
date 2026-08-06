@@ -1,0 +1,6 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "chipforge:block/frequency_test_block_off"
+  }
+}

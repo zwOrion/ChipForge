@@ -5,19 +5,19 @@ import com.github.zworion.chip.model.ChipTier;
 /**
  * 芯片输入信号脉冲频率窗口。
  *
- * <p>需求规定每次“输入端收到一次信号变化”只计 1 次脉冲，不统计内部元件触发次数。
- * 本类只维护 20 Tick 环形窗口，调用方负责在输入变化时调用 recordPulse。</p>
+ * <p>需求规定只统计输入端从 0 进入有效电平的“激活次数”，不统计下降沿，也不统计内部元件触发次数。
+ * 本类只维护 20 Tick 环形窗口，调用方负责在有效激活时调用 recordPulse。</p>
  */
 public final class PulseWindow {
     /**
      * 频率统计窗口长度，单位为 Tick。
      *
-     * <p>20 Tick 对应 Minecraft 默认 1 秒，用于把每秒频率上限换算为每 Tick 平均上限。</p>
+     * <p>20 Tick 对应 Minecraft 默认 1 秒，超频判断直接比较该窗口内的有效激活总数。</p>
      */
     public static final int WINDOW_TICKS = 20;
 
     /**
-     * 环形桶数组，每个桶记录对应 Tick 内的输入脉冲次数。
+     * 环形桶数组，每个桶记录对应 Tick 内的有效输入激活次数。
      */
     private final int[] buckets = new int[WINDOW_TICKS];
 
@@ -27,7 +27,7 @@ public final class PulseWindow {
     private long lastTick = Long.MIN_VALUE;
 
     /**
-     * 记录一次输入信号脉冲。
+     * 记录一次有效输入激活。
      *
      * @param gameTime 当前服务端游戏时间 Tick。
      */
@@ -37,36 +37,36 @@ public final class PulseWindow {
     }
 
     /**
-     * 计算当前窗口内平均每 Tick 脉冲次数。
+     * 计算当前窗口内有效输入激活总次数。
      *
      * @param gameTime 当前服务端游戏时间 Tick。
-     * @return 最近 20 Tick 的平均输入脉冲次数。
+     * @return 最近 20 Tick 的有效输入激活次数。
      */
-    public double averagePerTick(long gameTime) {
+    public int countInWindow(long gameTime) {
         rotateTo(gameTime);
         int total = 0;
         for (int bucket : buckets) {
             total += bucket;
         }
-        return total / (double) WINDOW_TICKS;
+        return total;
     }
 
     /**
-     * 判断当前窗口是否超过芯片等级频率上限。
+     * 判断当前窗口是否超过芯片等级有效激活上限。
      *
      * @param tier 芯片等级。
      * @param gameTime 当前服务端游戏时间 Tick。
-     * @return 窗口平均脉冲次数大于等级每 Tick 上限时返回 true。
+     * @return 窗口内有效输入激活次数大于等级每秒上限时返回 true。
      */
     public boolean exceedsLimit(ChipTier tier, long gameTime) {
-        return averagePerTick(gameTime) > tier.pulsePerTickLimit();
+        return countInWindow(gameTime) > tier.pulsePerSecondLimit();
     }
 
     /**
      * 清空窗口内所有脉冲记录。
      *
      * <p>芯片从草稿、固化、熔毁或区块重新加载等生命周期边界重新开始统计时调用。
-     * 重置后下一次 recordPulse 或 averagePerTick 会以新的 gameTime 作为窗口起点，
+     * 重置后下一次 recordPulse 或 countInWindow 会以新的 gameTime 作为窗口起点，
      * 避免旧运行状态影响新一轮超频判断。</p>
      */
     public void reset() {

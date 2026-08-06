@@ -292,11 +292,6 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     private static final int PIN_PANEL_COLOR = 0x6615171A;
 
     /**
-     * 未匹配当前引脚区角色的面显示颜色。
-     */
-    private static final int PIN_INACTIVE_COLOR = 0xFF2B2F33;
-
-    /**
      * 输入信号调试区数值条背景色。
      */
     private static final int SIGNAL_DEBUG_BAR_BACKGROUND_COLOR = 0xFF2B2F33;
@@ -481,6 +476,73 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
      * 禁用面显示颜色。
      */
     private static final int DISABLED_FACE_COLOR = 0xFF5F6368;
+
+    /**
+     * 上方面的固定识别色。
+     *
+     * <p>该颜色必须与芯片方块贴图中的 Top/U 面保持一致，用于 GUI 图示和引脚行物理面识别。</p>
+     */
+    private static final int FACE_UP_COLOR = 0xFFD94141;
+
+    /**
+     * 下方面的固定识别色。
+     *
+     * <p>该颜色必须与芯片方块贴图中的 Bottom/D 面保持一致。</p>
+     */
+    private static final int FACE_DOWN_COLOR = 0xFFD97A41;
+
+    /**
+     * 北面的固定识别色。
+     *
+     * <p>该颜色必须与芯片方块贴图中的 North/N 面保持一致。</p>
+     */
+    private static final int FACE_NORTH_COLOR = 0xFFDBA627;
+
+    /**
+     * 南面的固定识别色。
+     *
+     * <p>该颜色必须与芯片方块贴图中的 South/S 面保持一致。</p>
+     */
+    private static final int FACE_SOUTH_COLOR = 0xFF6AB84F;
+
+    /**
+     * 东面的固定识别色。
+     *
+     * <p>该颜色必须与芯片方块贴图中的 East/E 面保持一致。</p>
+     */
+    private static final int FACE_EAST_COLOR = 0xFF5A8CEA;
+
+    /**
+     * 西面的固定识别色。
+     *
+     * <p>该颜色必须与芯片方块贴图中的 West/W 面保持一致。</p>
+     */
+    private static final int FACE_WEST_COLOR = 0xFFE5E5E5;
+
+    /**
+     * 六面颜色图示左上角 X 坐标，使用面板相对坐标。
+     */
+    private static final int FACE_LEGEND_LEFT = 322;
+
+    /**
+     * 六面颜色图示左上角 Y 坐标，使用面板相对坐标。
+     */
+    private static final int FACE_LEGEND_TOP = 25;
+
+    /**
+     * 六面颜色图示单个色块尺寸。
+     */
+    private static final int FACE_LEGEND_CELL_SIZE = 10;
+
+    /**
+     * 六面颜色图示横向间距。
+     */
+    private static final int FACE_LEGEND_CELL_GAP = 10;
+
+    /**
+     * 六面颜色图示纵向间距。
+     */
+    private static final int FACE_LEGEND_ROW_GAP = 2;
 
     /**
      * 芯片名称输入框最大长度。
@@ -1548,7 +1610,41 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
         drawScaledString(graphics, Component.translatable("screen.chipforge.chip.output_pins"), OUTPUT_PIN_LEFT, 73, MUTED_TEXT_COLOR, LABEL_TEXT_SCALE);
         drawScaledString(graphics, Component.translatable("screen.chipforge.chip.cure_count", menu.cureCount()), CONTENT_LEFT, imageHeight - 15, MUTED_TEXT_COLOR, FOOTER_TEXT_SCALE);
         drawScaledString(graphics, Component.translatable("screen.chipforge.chip.complexity", currentDraftComplexity(), menu.tier().complexityLimit()), BOTTOM_COMPLEXITY_LEFT, BOTTOM_COMPLEXITY_TEXT_TOP, complexityTextColor(), FOOTER_TEXT_SCALE);
+        renderFaceColorLegend(graphics);
         renderMapEditorLabels(graphics);
+    }
+
+    /**
+     * 绘制芯片六个物理面的固定颜色图示。
+     *
+     * <p>图示采用展开立方体布局：上方 U，中间 W/N/E/S，下方 D。它只说明物理方向颜色，
+     * 不表达输入/输出/禁用状态；引脚状态仍由左右引脚列和模式高亮表达。</p>
+     *
+     * @param graphics GUI 绘制上下文。
+     */
+    private void renderFaceColorLegend(GuiGraphics graphics) {
+        drawFaceLegendCell(graphics, Direction.UP, FACE_LEGEND_LEFT + FACE_LEGEND_CELL_SIZE + FACE_LEGEND_CELL_GAP, FACE_LEGEND_TOP);
+        int middleY = FACE_LEGEND_TOP + FACE_LEGEND_CELL_SIZE + FACE_LEGEND_ROW_GAP;
+        drawFaceLegendCell(graphics, Direction.WEST, FACE_LEGEND_LEFT, middleY);
+        drawFaceLegendCell(graphics, Direction.NORTH, FACE_LEGEND_LEFT + FACE_LEGEND_CELL_SIZE + FACE_LEGEND_CELL_GAP, middleY);
+        drawFaceLegendCell(graphics, Direction.EAST, FACE_LEGEND_LEFT + (FACE_LEGEND_CELL_SIZE + FACE_LEGEND_CELL_GAP) * 2, middleY);
+        drawFaceLegendCell(graphics, Direction.SOUTH, FACE_LEGEND_LEFT + (FACE_LEGEND_CELL_SIZE + FACE_LEGEND_CELL_GAP) * 3, middleY);
+        drawFaceLegendCell(graphics, Direction.DOWN, FACE_LEGEND_LEFT + FACE_LEGEND_CELL_SIZE + FACE_LEGEND_CELL_GAP, middleY + FACE_LEGEND_CELL_SIZE + FACE_LEGEND_ROW_GAP);
+    }
+
+    /**
+     * 绘制单个方向色块。
+     *
+     * @param graphics GUI 绘制上下文。
+     * @param direction 物理面方向。
+     * @param x 色块左上角 X 坐标。
+     * @param y 色块左上角 Y 坐标。
+     */
+    private void drawFaceLegendCell(GuiGraphics graphics, Direction direction, int x, int y) {
+        int color = directionFaceColor(direction);
+        graphics.fill(x, y, x + FACE_LEGEND_CELL_SIZE, y + FACE_LEGEND_CELL_SIZE, color);
+        graphics.renderOutline(x, y, FACE_LEGEND_CELL_SIZE, FACE_LEGEND_CELL_SIZE, BORDER_COLOR);
+        graphics.drawString(font, directionIcon(direction), x + 2, y + 1, directionTextColor(direction), false);
     }
 
     /**
@@ -1672,11 +1768,11 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
             int rowY = y + index * (PIN_ROW_HEIGHT + PIN_ROW_GAP);
             FaceMode mode = draftFaceConfig.mode(direction);
             boolean active = inputPanel ? mode == FaceMode.INPUT : mode == FaceMode.OUTPUT;
-            int color = active ? faceModeColor(mode) : PIN_INACTIVE_COLOR;
+            int color = directionFaceColor(direction);
             int nodeX = inputPanel ? inputPinNodeX(x) : outputPinNodeX(x);
             int labelX = inputPanel ? x + 4 : x + 12;
             graphics.fill(nodeX, rowY + 3, nodeX + PIN_NODE_SIZE, rowY + 3 + PIN_NODE_SIZE, color);
-            graphics.renderOutline(nodeX, rowY + 3, PIN_NODE_SIZE, PIN_NODE_SIZE, active ? SELECTED_ELEMENT_COLOR : CANVAS_DOT_COLOR);
+            graphics.renderOutline(nodeX, rowY + 3, PIN_NODE_SIZE, PIN_NODE_SIZE, active ? faceModeColor(mode) : CANVAS_DOT_COLOR);
             graphics.drawString(font, directionIcon(direction), labelX, rowY + 2, active ? TEXT_COLOR : MUTED_TEXT_COLOR, false);
             if (inputPanel) {
                 int signal = debugInputSignal(direction);
@@ -3472,6 +3568,38 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
             case WEST -> "W";
             case EAST -> "E";
         };
+    }
+
+    /**
+     * 获取物理面的固定识别色。
+     *
+     * <p>该颜色描述“方块上的哪一个面”，与输入/输出/禁用模式无关。GUI 中所有方向色块都必须使用该方法，
+     * 避免后续维护时出现引脚列表、图示和方块贴图三套颜色不一致。</p>
+     *
+     * @param direction 芯片物理面。
+     * @return 与需求和贴图一致的 ARGB 颜色值。
+     */
+    private static int directionFaceColor(Direction direction) {
+        return switch (direction) {
+            case DOWN -> FACE_DOWN_COLOR;
+            case UP -> FACE_UP_COLOR;
+            case NORTH -> FACE_NORTH_COLOR;
+            case SOUTH -> FACE_SOUTH_COLOR;
+            case WEST -> FACE_WEST_COLOR;
+            case EAST -> FACE_EAST_COLOR;
+        };
+    }
+
+    /**
+     * 获取方向色块内部文字颜色。
+     *
+     * <p>西面使用接近白色的固定色，如果继续绘制白字会不可读，因此只对西面切换为深色文字。</p>
+     *
+     * @param direction 芯片物理面。
+     * @return 能在对应方向色块上保持可读的 ARGB 文本颜色。
+     */
+    private static int directionTextColor(Direction direction) {
+        return direction == Direction.WEST ? 0xFF202124 : TEXT_COLOR;
     }
 
     /**

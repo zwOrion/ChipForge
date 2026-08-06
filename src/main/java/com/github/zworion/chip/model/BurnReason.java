@@ -10,7 +10,7 @@ import java.util.Optional;
  */
 public enum BurnReason {
     /**
-     * 输入信号脉冲窗口平均值超过芯片等级每 Tick 上限。
+     * 20 Tick 窗口内有效输入激活次数超过芯片等级上限。
      */
     OVERCLOCK("overclock"),
 

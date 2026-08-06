@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 芯片输入脉冲频率窗口测试。
  *
  * <p>这些测试固定 v0.1.0 的超频核心规则：窗口长度为 20 Tick，
- * 判断条件是窗口平均输入脉冲次数大于芯片等级每 Tick 上限，等于上限时不熔毁。</p>
+ * 判断条件是窗口内有效输入激活次数大于芯片等级每秒上限，等于上限时不熔毁。</p>
  */
 class PulseWindowTest {
     /**
@@ -21,51 +21,51 @@ class PulseWindowTest {
     void zeroPulseDoesNotExceedLimit() {
         PulseWindow window = new PulseWindow();
 
-        assertEquals(0.0D, window.averagePerTick(100L));
+        assertEquals(0, window.countInWindow(100L));
         assertFalse(window.exceedsLimit(ChipTier.COPPER, 100L));
         assertFalse(window.exceedsLimit(ChipTier.IRON, 100L));
         assertFalse(window.exceedsLimit(ChipTier.GOLD, 100L));
     }
 
     /**
-     * 铜基芯片 20 Tick 内 20 次脉冲正好等于 1 次/Tick 上限，不应触发超频熔毁。
+     * 铜基芯片 20 Tick 内 5 次有效激活正好等于上限，不应触发超频熔毁。
      */
     @Test
     void copperChipBoundaryEqualToLimitIsAllowed() {
         PulseWindow window = new PulseWindow();
 
-        recordPulsesAtSameTick(window, 20, 5L);
+        recordPulsesAtSameTick(window, 5, 5L);
 
-        assertEquals(1.0D, window.averagePerTick(5L));
+        assertEquals(5, window.countInWindow(5L));
         assertFalse(window.exceedsLimit(ChipTier.COPPER, 5L));
     }
 
     /**
-     * 铜基芯片 20 Tick 内 21 次脉冲会让平均值大于 1 次/Tick，应触发超频熔毁。
+     * 铜基芯片 20 Tick 内 6 次有效激活会超过上限，应触发超频熔毁。
      */
     @Test
     void copperChipExceedingLimitBurns() {
         PulseWindow window = new PulseWindow();
 
-        recordPulsesAtSameTick(window, 21, 5L);
+        recordPulsesAtSameTick(window, 6, 5L);
 
-        assertEquals(1.05D, window.averagePerTick(5L));
+        assertEquals(6, window.countInWindow(5L));
         assertTrue(window.exceedsLimit(ChipTier.COPPER, 5L));
     }
 
     /**
-     * 铁基和金基芯片应使用由每秒上限除以 20 得到的每 Tick 平均上限。
+     * 铁基和金基芯片应使用 20 Tick 窗口内的每秒有效激活上限。
      */
     @Test
-    void higherTiersUsePerTickAverageLimits() {
+    void higherTiersUsePerSecondWindowLimits() {
         PulseWindow ironWindow = new PulseWindow();
         PulseWindow goldWindow = new PulseWindow();
 
-        recordPulsesAtSameTick(ironWindow, 80, 8L);
-        recordPulsesAtSameTick(goldWindow, 200, 8L);
+        recordPulsesAtSameTick(ironWindow, 10, 8L);
+        recordPulsesAtSameTick(goldWindow, 20, 8L);
 
-        assertEquals(4.0D, ironWindow.averagePerTick(8L));
-        assertEquals(10.0D, goldWindow.averagePerTick(8L));
+        assertEquals(10, ironWindow.countInWindow(8L));
+        assertEquals(20, goldWindow.countInWindow(8L));
         assertFalse(ironWindow.exceedsLimit(ChipTier.IRON, 8L));
         assertFalse(goldWindow.exceedsLimit(ChipTier.GOLD, 8L));
 
@@ -82,10 +82,10 @@ class PulseWindowTest {
     @Test
     void oldPulsesExpireAfterWindowMovesForward() {
         PulseWindow window = new PulseWindow();
-        recordPulsesAtSameTick(window, 21, 0L);
+        recordPulsesAtSameTick(window, 6, 0L);
 
         assertTrue(window.exceedsLimit(ChipTier.COPPER, 0L));
-        assertEquals(0.0D, window.averagePerTick(20L));
+        assertEquals(0, window.countInWindow(20L));
         assertFalse(window.exceedsLimit(ChipTier.COPPER, 20L));
     }
 
@@ -95,11 +95,11 @@ class PulseWindowTest {
     @Test
     void resetClearsAllRuntimeState() {
         PulseWindow window = new PulseWindow();
-        recordPulsesAtSameTick(window, 21, 0L);
+        recordPulsesAtSameTick(window, 6, 0L);
 
         window.reset();
 
-        assertEquals(0.0D, window.averagePerTick(0L));
+        assertEquals(0, window.countInWindow(0L));
         assertFalse(window.exceedsLimit(ChipTier.COPPER, 0L));
     }
 

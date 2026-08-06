@@ -11,19 +11,19 @@ import java.util.Optional;
  */
 public enum ChipTier {
     /**
-     * 铜基芯片：适合最小规模组合逻辑，频率上限为 20 次输入脉冲/秒。
+     * 铜基芯片：适合最小规模组合逻辑，20 Tick 窗口有效输入激活上限为 5 次。
      */
-    COPPER("copper", "铜基芯片", 20, 20, 3),
+    COPPER("copper", "铜基芯片", 20, 5, 3),
 
     /**
-     * 铁基芯片：承载中等复杂度逻辑，频率上限为 80 次输入脉冲/秒。
+     * 铁基芯片：承载中等复杂度逻辑，20 Tick 窗口有效输入激活上限为 10 次。
      */
-    IRON("iron", "铁基芯片", 50, 80, 5),
+    IRON("iron", "铁基芯片", 50, 10, 5),
 
     /**
-     * 金基芯片：承载高复杂度逻辑，频率上限为 200 次输入脉冲/秒。
+     * 金基芯片：承载高复杂度逻辑，20 Tick 窗口有效输入激活上限为 20 次。
      */
-    GOLD("gold", "金基芯片", 120, 200, 8);
+    GOLD("gold", "金基芯片", 120, 20, 8);
 
     /**
      * 稳定持久化名称。
@@ -43,16 +43,9 @@ public enum ChipTier {
     private final int complexityLimit;
 
     /**
-     * 该等级每秒最多可处理的独立输入信号脉冲数。
+     * 该等级在 20 Tick 窗口内最多可处理的有效输入激活次数。
      */
     private final int pulsePerSecondLimit;
-
-    /**
-     * 该等级每 Tick 平均输入脉冲上限。
-     *
-     * <p>按需求统一由“频率上限 ÷ 20”向下取整得到，超频判断使用窗口平均值大于该上限。</p>
-     */
-    private final int pulsePerTickLimit;
 
     /**
      * 不触发生命概率判定的安全固化次数。
@@ -65,7 +58,7 @@ public enum ChipTier {
      * @param serializedName 稳定持久化名称。
      * @param displayName 中文展示名称。
      * @param complexityLimit 复杂度上限。
-     * @param pulsePerSecondLimit 每秒输入信号脉冲上限。
+     * @param pulsePerSecondLimit 20 Tick 窗口内有效输入激活上限。
      * @param safeCureCount 安全固化次数。
      */
     ChipTier(String serializedName, String displayName, int complexityLimit, int pulsePerSecondLimit, int safeCureCount) {
@@ -73,7 +66,6 @@ public enum ChipTier {
         this.displayName = displayName;
         this.complexityLimit = complexityLimit;
         this.pulsePerSecondLimit = pulsePerSecondLimit;
-        this.pulsePerTickLimit = Math.floorDiv(pulsePerSecondLimit, 20);
         this.safeCureCount = safeCureCount;
     }
 
@@ -105,21 +97,12 @@ public enum ChipTier {
     }
 
     /**
-     * 获取每秒输入脉冲上限。
+     * 获取 20 Tick 窗口内有效输入激活上限。
      *
-     * @return 每秒最多可处理的独立输入信号脉冲数。
+     * @return 最近 20 Tick 内最多可处理的 0 到有效电平激活次数。
      */
     public int pulsePerSecondLimit() {
         return pulsePerSecondLimit;
-    }
-
-    /**
-     * 获取每 Tick 平均输入脉冲上限。
-     *
-     * @return 超频窗口平均值的比较上限。
-     */
-    public int pulsePerTickLimit() {
-        return pulsePerTickLimit;
     }
 
     /**

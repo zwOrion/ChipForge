@@ -1,6 +1,7 @@
 package com.github.zworion.registry;
 
 import com.github.zworion.chip.menu.ChipEditorMenu;
+import com.github.zworion.testblock.menu.FrequencyTestMenu;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.inventory.MenuType;
 import net.neoforged.bus.api.IEventBus;
@@ -30,6 +31,16 @@ public final class ModMenus {
     public static final DeferredHolder<MenuType<?>, MenuType<ChipEditorMenu>> CHIP_EDITOR = MENU_TYPES.register(
             "chip_editor",
             () -> IMenuTypeExtension.create(ChipEditorMenu::fromNetwork)
+    );
+
+    /**
+     * 频率测试方块菜单类型。
+     *
+     * <p>该菜单没有物品槽，只同步测试方块位置和两个滑块初始值，后续修改通过 payload 写回服务端。</p>
+     */
+    public static final DeferredHolder<MenuType<?>, MenuType<FrequencyTestMenu>> FREQUENCY_TEST_BLOCK = MENU_TYPES.register(
+            "frequency_test_block",
+            () -> IMenuTypeExtension.create(FrequencyTestMenu::fromNetwork)
     );
 
     /**

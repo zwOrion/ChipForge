@@ -48,6 +48,25 @@ public record SignalVector(Map<Direction, Integer> values) {
     }
 
     /**
+     * 判断当前信号快照相对上一快照是否出现有效激活沿。
+     *
+     * <p>红石强度 1-15 都视为有效电平。只要任一方向从 0 变为有效值，就算出现一次激活；
+     * 从有效值降为 0、有效值之间变化或保持不变都不算新的激活。调用方可以先把非输入面归零，
+     * 再用该方法判断芯片输入是否应计入超频窗口。</p>
+     *
+     * @param previous 上一次信号快照。
+     * @return 当前快照存在 0 到有效电平激活沿时返回 true。
+     */
+    public boolean hasRisingActivationFrom(SignalVector previous) {
+        for (Direction direction : Direction.values()) {
+            if (previous.get(direction) == MIN_SIGNAL && get(direction) > MIN_SIGNAL) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * 创建六面全 0 的信号快照。
      *
      * @return 所有方向均为 0 的 SignalVector。

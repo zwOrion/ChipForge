@@ -6,7 +6,9 @@ import org.junit.jupiter.api.Test;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 六面红石信号快照测试。
@@ -64,5 +66,38 @@ class SignalVectorTest {
         SignalVector vector = SignalVector.zero();
 
         assertThrows(UnsupportedOperationException.class, () -> vector.values().put(Direction.NORTH, 15));
+    }
+
+    /**
+     * 0 到有效电平应被识别为一次有效激活沿。
+     */
+    @Test
+    void zeroToPositiveSignalIsRisingActivation() {
+        SignalVector previous = SignalVector.zero();
+        SignalVector current = new SignalVector(Map.of(Direction.NORTH, 1));
+
+        assertTrue(current.hasRisingActivationFrom(previous));
+    }
+
+    /**
+     * 有效电平下降到 0 不应计入有效激活次数。
+     */
+    @Test
+    void positiveToZeroSignalIsNotRisingActivation() {
+        SignalVector previous = new SignalVector(Map.of(Direction.NORTH, 15));
+        SignalVector current = SignalVector.zero();
+
+        assertFalse(current.hasRisingActivationFrom(previous));
+    }
+
+    /**
+     * 有效电平之间的强度变化不应重复计入有效激活次数。
+     */
+    @Test
+    void positiveSignalStrengthChangeIsNotRisingActivation() {
+        SignalVector previous = new SignalVector(Map.of(Direction.NORTH, 1));
+        SignalVector current = new SignalVector(Map.of(Direction.NORTH, 15));
+
+        assertFalse(current.hasRisingActivationFrom(previous));
     }
 }

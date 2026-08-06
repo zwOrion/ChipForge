@@ -70,6 +70,27 @@ class ChipSnapshotLifecycleTest {
     }
 
     /**
+     * 新建后未被玩家修改过的草稿应被视为原厂默认草稿。
+     */
+    @Test
+    void pristineDraftIsRecognized() {
+        ChipSnapshot draft = ChipSnapshot.newDraft(ChipTier.IRON);
+
+        assertTrue(draft.isPristineDraft());
+    }
+
+    /**
+     * 只要玩家编辑过名称、阈值或面配置，草稿就不再是原厂默认草稿。
+     */
+    @Test
+    void editedDraftIsNotRecognizedAsPristine() {
+        ChipSnapshot draft = ChipSnapshot.newDraft(ChipTier.IRON)
+                .withDraftData("已编辑芯片", 2, FaceConfig.allDisabled().withMode(Direction.NORTH, FaceMode.INPUT), LogicGraph.empty());
+
+        assertFalse(draft.isPristineDraft());
+    }
+
+    /**
      * 创建带名称、阈值和有效六面配置的测试草稿。
      *
      * @return 可固化的基础芯片草稿。

@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "lit=false": {
+      "model": "chipforge:block/frequency_test_block_off"
+    },
+    "lit=true": {
+      "model": "chipforge:block/frequency_test_block_on"
+    }
+  }
+}

@@ -147,6 +147,27 @@ public record ChipSnapshot(
     }
 
     /**
+     * 判断当前芯片是否仍是未被玩家修改过的原厂默认草稿。
+     *
+     * <p>新放置的空芯片会生成随机 chipId 和默认名称，但这些字段只是 BlockEntity 内部身份，
+     * 不代表玩家已经编辑过芯片。挖掘掉落时可用该判断决定是否省略 NBT，让“完全没动过”的芯片继续与
+     * 合成得到的普通芯片堆叠。只要玩家保存过面配置、逻辑图、名称、阈值，或芯片已经固化/熔毁，
+     * 该方法都会返回 false，确保有意义的芯片数据不会丢失。</p>
+     *
+     * @return 当前快照等价于新建默认草稿时返回 true。
+     */
+    public boolean isPristineDraft() {
+        return status == ChipStatus.DRAFT
+                && name.equals(defaultName(chipId))
+                && threshold == DEFAULT_THRESHOLD
+                && cureCount == 0
+                && lastSealedComplexity == 0
+                && faceConfig.isAllDisabled()
+                && graph.equals(LogicGraph.empty())
+                && burntMetadata.isEmpty();
+    }
+
+    /**
      * 用编辑器提交的数据创建草稿快照。
      *
      * @param name 玩家输入名称；空白时会使用默认名称。

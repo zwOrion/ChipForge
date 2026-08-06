@@ -1,6 +1,7 @@
 package com.github.zworion.registry;
 
 import com.github.zworion.chip.block.LogicChipBlockEntity;
+import com.github.zworion.testblock.block.FrequencyTestBlockEntity;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.neoforged.bus.api.IEventBus;
@@ -48,6 +49,16 @@ public final class ModBlockEntities {
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<LogicChipBlockEntity>> GOLD_LOGIC_CHIP = BLOCK_ENTITY_TYPES.register(
             "gold_logic_chip",
             () -> new BlockEntityType<>(LogicChipBlockEntity::new, ModBlocks.GOLD_LOGIC_CHIP.get())
+    );
+
+    /**
+     * 频率测试方块 BlockEntityType。
+     *
+     * <p>该类型只绑定测试方块，用于保存频率、强度并执行服务端红石脉冲调度。</p>
+     */
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<FrequencyTestBlockEntity>> FREQUENCY_TEST_BLOCK = BLOCK_ENTITY_TYPES.register(
+            "frequency_test_block",
+            () -> new BlockEntityType<>(FrequencyTestBlockEntity::new, ModBlocks.FREQUENCY_TEST_BLOCK.get())
     );
 
     /**

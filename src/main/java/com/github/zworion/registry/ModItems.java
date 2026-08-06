@@ -61,6 +61,17 @@ public final class ModItems {
     );
 
     /**
+     * 频率测试方块物品。
+     *
+     * <p>该物品只进入创造模式物品栏，不提供配方；物品栏模型固定使用未激活状态，避免玩家误解为持续输出。</p>
+     */
+    public static final DeferredItem<BlockItem> FREQUENCY_TEST_BLOCK = ITEMS.registerSimpleBlockItem(
+            "frequency_test_block",
+            ModBlocks.FREQUENCY_TEST_BLOCK,
+            ModItems::chipItemProperties
+    );
+
+    /**
      * 建筑师护目镜物品。
      *
      * <p>v0.1.0 只提供基础物品框架；v0.2.0 会扩展为优化区域和框选可视化入口。</p>

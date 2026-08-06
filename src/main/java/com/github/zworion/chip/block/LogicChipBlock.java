@@ -110,7 +110,7 @@ public final class LogicChipBlock extends BaseEntityBlock {
     /**
      * 该方块代表的芯片等级。
      *
-     * <p>等级决定默认芯片快照、复杂度上限和后续运行时频率上限；一个方块实例只对应一个固定等级。</p>
+     * <p>等级决定默认芯片快照、复杂度上限和后续运行时有效激活上限；一个方块实例只对应一个固定等级。</p>
      */
     private final ChipTier tier;
 
@@ -348,6 +348,14 @@ public final class LogicChipBlock extends BaseEntityBlock {
             dropBurntMaterials(level, pos, snapshot.tier());
             return;
         }
+        if (snapshot.isPristineDraft()) {
+            /*
+             * 完全未编辑过的默认草稿不需要携带随机 chipId 和默认名称。
+             * 省略 BlockEntity 数据后，它可以继续和合成出的空芯片正常堆叠。
+             */
+            popResource(level, pos, new ItemStack(this));
+            return;
+        }
         popResource(level, pos, chipItemWithSnapshot(level, chipBlockEntity, snapshot));
     }
 
@@ -412,6 +420,9 @@ public final class LogicChipBlock extends BaseEntityBlock {
         if (level.isClientSide()) {
             return;
         }
+        if (isBurnt(state)) {
+            return;
+        }
         if (level.getBlockEntity(pos) instanceof LogicChipBlockEntity chipBlockEntity && chipBlockEntity.recomputeOutput(level)) {
             notifyOutputNeighbors(level, pos);
         }
@@ -447,22 +458,23 @@ public final class LogicChipBlock extends BaseEntityBlock {
     /**
      * 判断该方块是否提供模拟信号。
      *
-     * <p>这里必须返回 true，Minecraft 才会在邻居查询红石信号时调用 getSignal。
-     * 草稿、熔毁、输入面和禁用面会在 getSignal 内返回 0。</p>
+     * <p>非熔毁状态仍然需要让 Minecraft 进入 getSignal 查询流程，才能让输出面正常供电。
+     * 熔毁芯片则应直接退出红石网络，避免继续被邻居当成信号源。</p>
      *
      * @param state 当前方块状态。
-     * @return 固定返回 true，让已固化输出面可以供电。
+     * @return 非熔毁时返回 true；熔毁时返回 false。
      */
     @Override
     protected boolean isSignalSource(BlockState state) {
-        return true;
+        return !isBurnt(state);
     }
 
     /**
      * 提供弱红石输出强度。
      *
-     * <p>Minecraft 红石查询方向是反向语义：当西侧邻居查询来自东侧芯片的信号时，传入 direction 为 EAST，
-     * 实际对应芯片的 WEST 物理面。因此这里使用 direction.getOpposite() 映射回玩家配置的芯片面。</p>
+     * <p>Minecraft 的红石查询方向是反向语义：例如 getSignal(pos, EAST) 检查的是目标方块
+     * 向 WEST 发出的信号。因此这里必须把查询方向转换为对向物理面，再去读取玩家配置的输出面。
+     * 若直接使用 direction，会让输出投到对向面上，并可能被输入侧红石线读回形成误触发。</p>
      *
      * @param state 当前方块状态。
      * @param level 方块读取视图。
@@ -472,8 +484,11 @@ public final class LogicChipBlock extends BaseEntityBlock {
      */
     @Override
     protected int getSignal(BlockState state, BlockGetter level, BlockPos pos, Direction direction) {
+        if (isBurnt(state)) {
+            return 0;
+        }
         if (level.getBlockEntity(pos) instanceof LogicChipBlockEntity chipBlockEntity) {
-            return chipBlockEntity.outputSignal(direction.getOpposite());
+            return chipBlockEntity.outputSignal(physicalOutputFaceForSignalQuery(direction));
         }
         return 0;
     }
@@ -492,5 +507,32 @@ public final class LogicChipBlock extends BaseEntityBlock {
     @Override
     protected int getDirectSignal(BlockState state, BlockGetter level, BlockPos pos, Direction direction) {
         return getSignal(state, level, pos, direction);
+    }
+
+    /**
+     * 判断当前方块状态是否已经熔毁。
+     *
+     * <p>熔毁状态必须完全脱离红石网络，因此这类检查需要在方块层尽早拦截，避免 BlockEntity
+     * 继续参与邻居更新或被原版红石查询当成信号源。</p>
+     *
+     * @param state 当前方块状态。
+     * @return 熔毁时返回 true。
+     */
+    private static boolean isBurnt(BlockState state) {
+        return state.hasProperty(BURNT) && state.getValue(BURNT);
+    }
+
+    /**
+     * 将 Minecraft 红石查询方向转换为芯片的物理输出面。
+     *
+     * <p>原版 SignalGetter 文档明确说明红石相关方向是反向语义：传入方向表示“从哪个邻居位置查询”，
+     * 实际要读取的是源方块朝对向方向发出的信号。芯片 GUI 和 NBT 中保存的是玩家看到的物理面，
+     * 因此方块层必须在这里集中完成一次方向反转，避免输入/输出面映射在不同调用点各自处理。</p>
+     *
+     * @param queryDirection Minecraft 传入 getSignal/getDirectSignal 的查询方向。
+     * @return 对应玩家配置中的芯片物理输出面。
+     */
+    static Direction physicalOutputFaceForSignalQuery(Direction queryDirection) {
+        return queryDirection.getOpposite();
     }
 }
