@@ -3,6 +3,7 @@ package com.github.zworion.registry;
 import com.github.zworion.chip.block.LogicChipBlock;
 import com.github.zworion.chip.model.ChipTier;
 import com.github.zworion.testblock.block.FrequencyTestBlock;
+import com.github.zworion.testchip.block.TestChipBoxBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.neoforged.bus.api.IEventBus;
@@ -70,6 +71,17 @@ public final class ModBlocks {
             "frequency_test_block",
             FrequencyTestBlock::new,
             () -> Block.Properties.of().strength(1.0F, 3.0F)
+    );
+
+    /**
+     * 测试芯片箱方块。
+     *
+     * <p>该方块只用于创造模式测试，右键打开非容器式 GUI 并无限发放预设固化芯片，不提供生存配方。</p>
+     */
+    public static final DeferredBlock<TestChipBoxBlock> TEST_CHIP_BOX = BLOCKS.registerBlock(
+            "test_chip_box",
+            TestChipBoxBlock::new,
+            () -> Block.Properties.of().strength(2.0F, 2.5F)
     );
 
     /**

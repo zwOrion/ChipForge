@@ -1,7 +1,9 @@
 package com.github.zworion.network;
 
 import com.github.zworion.network.payload.CureChipPayload;
+import com.github.zworion.network.payload.ClearTestChipBoxCarriedPayload;
 import com.github.zworion.network.payload.SaveDraftPayload;
+import com.github.zworion.network.payload.TakeTestChipPayload;
 import com.github.zworion.network.payload.UpdateFrequencyTestPayload;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
@@ -31,5 +33,7 @@ public final class ModNetworking {
         registrar.playToServer(SaveDraftPayload.TYPE, SaveDraftPayload.STREAM_CODEC, SaveDraftPayload::handle);
         registrar.playToServer(CureChipPayload.TYPE, CureChipPayload.STREAM_CODEC, CureChipPayload::handle);
         registrar.playToServer(UpdateFrequencyTestPayload.TYPE, UpdateFrequencyTestPayload.STREAM_CODEC, UpdateFrequencyTestPayload::handle);
+        registrar.playToServer(TakeTestChipPayload.TYPE, TakeTestChipPayload.STREAM_CODEC, TakeTestChipPayload::handle);
+        registrar.playToServer(ClearTestChipBoxCarriedPayload.TYPE, ClearTestChipBoxCarriedPayload.STREAM_CODEC, ClearTestChipBoxCarriedPayload::handle);
     }
 }

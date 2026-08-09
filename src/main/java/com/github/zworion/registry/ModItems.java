@@ -72,6 +72,17 @@ public final class ModItems {
     );
 
     /**
+     * 测试芯片箱方块物品。
+     *
+     * <p>该物品只进入创造模式物品栏和指令获取路径，堆叠上限固定为 1，避免测试工具被当作普通材料批量堆叠。</p>
+     */
+    public static final DeferredItem<BlockItem> TEST_CHIP_BOX = ITEMS.registerSimpleBlockItem(
+            "test_chip_box",
+            ModBlocks.TEST_CHIP_BOX,
+            () -> new Item.Properties().stacksTo(1)
+    );
+
+    /**
      * 建筑师护目镜物品。
      *
      * <p>v0.1.0 只提供基础物品框架；v0.2.0 会扩展为优化区域和框选可视化入口。</p>

@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "chipforge:block/test_chip_box"
+    },
+    "facing=east": {
+      "model": "chipforge:block/test_chip_box",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "chipforge:block/test_chip_box",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "chipforge:block/test_chip_box",
+      "y": 270
+    }
+  }
+}

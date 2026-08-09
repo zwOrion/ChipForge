@@ -4,7 +4,7 @@ import com.github.zworion.chip.menu.ChipEditorMenu;
 import com.github.zworion.chip.model.ChipSnapshot;
 import com.github.zworion.chip.model.ChipStatus;
 import com.github.zworion.chip.model.ChipTier;
-import com.github.zworion.chip.codec.ChipNbtCodec;
+import com.github.zworion.chip.item.ChipItemData;
 import com.github.zworion.chip.model.FaceMode;
 import com.github.zworion.chip.item.ChipRotationToolItem;
 import com.github.zworion.logic.DefaultLogicGraphEngine;
@@ -16,12 +16,11 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.Stats;
-import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.BlockGetter;
@@ -36,7 +35,6 @@ import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.redstone.Orientation;
-import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.phys.BlockHitResult;
 import org.jetbrains.annotations.Nullable;
 
@@ -227,6 +225,37 @@ public final class LogicChipBlock extends BaseEntityBlock {
     }
 
     /**
+     * 方块放置完成后从物品数据恢复芯片快照。
+     *
+     * <p>BaseEntityBlock 构造出的 BlockEntity 默认是新草稿。测试芯片箱、挖掘掉落、复制和工坊生成都会把
+     * ChipSnapshot 写入方块物品的 BlockEntity 数据组件；这里在放置后主动读取并写回 BlockEntity，确保已固化
+     * 测试芯片放下后仍保留内部逻辑图、面配置、阈值和名称，而不是退回空草稿。</p>
+     *
+     * @param level 当前世界。
+     * @param pos 方块坐标。
+     * @param state 放置后的方块状态。
+     * @param placer 放置实体；可能为空。
+     * @param stack 被放置的物品栈。
+     */
+    @Override
+    public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack stack) {
+        super.setPlacedBy(level, pos, state, placer, stack);
+        if (level.isClientSide()) {
+            return;
+        }
+        if (!(level.getBlockEntity(pos) instanceof LogicChipBlockEntity chipBlockEntity)) {
+            return;
+        }
+        ChipItemData.readSnapshot(stack, tier)
+                .ifPresent(snapshot -> {
+                    chipBlockEntity.setSnapshot(snapshot);
+                    if (chipBlockEntity.refreshOutputAfterConfigurationChange(level)) {
+                        notifyOutputNeighbors(level, pos);
+                    }
+                });
+    }
+
+    /**
      * 处理玩家右键芯片方块。
      *
      * <p>旋转工具会优先拦截并重排六面配置；草稿芯片打开编辑入口，已固化芯片打开查看入口，熔毁芯片不响应。
@@ -369,9 +398,7 @@ public final class LogicChipBlock extends BaseEntityBlock {
      */
     private ItemStack chipItemWithSnapshot(Level level, LogicChipBlockEntity blockEntity, ChipSnapshot snapshot) {
         ItemStack stack = new ItemStack(this);
-        TagValueOutput output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, level.registryAccess());
-        output.store(ChipNbtCodec.write(snapshot));
-        BlockItem.setBlockEntityData(stack, blockEntity.getType(), output);
+        ChipItemData.writeSnapshot(stack, blockEntity.getType(), snapshot, level.registryAccess());
         return stack;
     }
 

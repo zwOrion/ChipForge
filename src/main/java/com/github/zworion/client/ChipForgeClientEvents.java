@@ -3,6 +3,7 @@ package com.github.zworion.client;
 import com.github.zworion.ChipForge;
 import com.github.zworion.client.gui.ChipEditorScreen;
 import com.github.zworion.client.gui.FrequencyTestScreen;
+import com.github.zworion.client.gui.TestChipBoxScreen;
 import com.github.zworion.registry.ModMenus;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -32,5 +33,6 @@ public final class ChipForgeClientEvents {
     public static void registerMenuScreens(RegisterMenuScreensEvent event) {
         event.register(ModMenus.CHIP_EDITOR.get(), ChipEditorScreen::new);
         event.register(ModMenus.FREQUENCY_TEST_BLOCK.get(), FrequencyTestScreen::new);
+        event.register(ModMenus.TEST_CHIP_BOX.get(), TestChipBoxScreen::new);
     }
 }

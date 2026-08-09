@@ -1,6 +1,9 @@
 package com.github.zworion.chip.model;
 
 import com.github.zworion.logic.model.LogicGraph;
+import com.github.zworion.logic.model.PortRef;
+import com.github.zworion.logic.model.PortRefs;
+import com.github.zworion.logic.model.Wire;
 import net.minecraft.core.Direction;
 
 import java.util.ArrayList;
@@ -242,13 +245,14 @@ public record ChipSnapshot(
     }
 
     /**
-     * 围绕指定方块面旋转六面配置。
+     * 围绕指定方块面旋转芯片物理朝向。
      *
-     * <p>该操作只改变芯片的物理引脚朝向，不改变逻辑图、阈值、固化次数、等级和状态。
-     * 常用于旋转工具：玩家把同一块芯片从“东侧输入、西侧输出”调整成“上侧输出、下侧输入”这类朝向。</p>
+     * <p>该操作会同时旋转六面配置和逻辑图中的外部 pin 引用。内部元件和元件之间的连线不变，
+     * 但凡是连接到 pin:north、pin:east 等物理引脚的线都必须跟着面配置一起搬运。
+     * 否则玩家看到的输入/输出面已经旋转，内部逻辑却仍然监听旧方向，会表现为“元件不接收当前输入”。</p>
      *
      * @param clickedFace 玩家点击到的方块面。
-     * @return 保持其他字段不变、仅六面配置旋转后的新快照。
+     * @return 保持状态和业务数据不变、物理引脚引用整体旋转后的新快照。
      */
     public ChipSnapshot rotatedFaces(Direction clickedFace) {
         ensureNotBurnt();
@@ -262,9 +266,53 @@ public record ChipSnapshot(
                 cureCount,
                 lastSealedComplexity,
                 faceConfig.rotatedClockwiseAround(clickedFace),
-                graph,
+                rotateGraphExternalPins(graph, clickedFace),
                 Optional.empty()
         );
+    }
+
+    /**
+     * 旋转逻辑图中引用的外部物理引脚。
+     *
+     * <p>旋转工具表达的是整块芯片绕物理轴旋转 90 度，因此外部 pin 方向也要跟着变。
+     * 这里只改 PortRef 的 ownerId，保留 wire id、端口 id、内部元件坐标和元件参数，确保逻辑功能不变。</p>
+     *
+     * @param graph 原始逻辑图。
+     * @param clickedFace 玩家点击到的旋转轴面。
+     * @return 外部 pin 已同步旋转的新逻辑图。
+     */
+    private static LogicGraph rotateGraphExternalPins(LogicGraph graph, Direction clickedFace) {
+        List<Wire> rotatedWires = new ArrayList<>(graph.wires().size());
+        for (Wire wire : graph.wires()) {
+            rotatedWires.add(new Wire(
+                    wire.id(),
+                    rotatePortRefExternalPin(wire.from(), clickedFace),
+                    rotatePortRefExternalPin(wire.to(), clickedFace)
+            ));
+        }
+        return new LogicGraph(graph.schemaVersion(), graph.elements(), rotatedWires);
+    }
+
+    /**
+     * 旋转单个端口引用中的外部 pin 方向。
+     *
+     * <p>内部元件端口不带 pin: 前缀，必须原样保留；外部 pin 解析失败时也原样保留，
+     * 让损坏数据继续交由图校验器报告，而不是在旋转阶段吞掉错误。</p>
+     *
+     * @param ref 原始端口引用。
+     * @param clickedFace 玩家点击到的旋转轴面。
+     * @return 旋转后的端口引用。
+     */
+    private static PortRef rotatePortRefExternalPin(PortRef ref, Direction clickedFace) {
+        if (!ref.isExternalPin()) {
+            return ref;
+        }
+        return PortRefs.externalPinDirection(ref.ownerId())
+                .map(direction -> new PortRef(
+                        PortRefs.externalPinOwner(FaceConfig.rotatedDirectionClockwiseAround(clickedFace, direction)),
+                        ref.portId()
+                ))
+                .orElse(ref);
     }
 
     /**

@@ -118,6 +118,30 @@ public record FaceConfig(Map<Direction, FaceMode> modes) {
     }
 
     /**
+     * 计算某个方向围绕点击面顺时针旋转后的新方向。
+     *
+     * <p>该方法和 rotatedClockwiseAround 使用完全相同的方向规则，但返回的是“单个物理方向”的搬运结果。
+     * 芯片旋转时不只要旋转面配置，还要同步旋转逻辑图中引用的外部 pin 方向，否则 GUI 显示的新输入面
+     * 和内部电路实际监听的 pin 会脱节。</p>
+     *
+     * @param clickedFace 玩家点击到的旋转轴面。
+     * @param direction 要旋转的原始物理方向。
+     * @return 该方向顺时针旋转 90 度后的物理方向；位于旋转轴上的方向保持不变。
+     */
+    public static Direction rotatedDirectionClockwiseAround(Direction clickedFace, Direction direction) {
+        Objects.requireNonNull(clickedFace, "clickedFace");
+        Objects.requireNonNull(direction, "direction");
+        return switch (clickedFace) {
+            case UP -> rotateDirectionInCycle(direction, Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST);
+            case DOWN -> rotateDirectionInCycle(direction, Direction.NORTH, Direction.WEST, Direction.SOUTH, Direction.EAST);
+            case NORTH -> rotateDirectionInCycle(direction, Direction.UP, Direction.WEST, Direction.DOWN, Direction.EAST);
+            case SOUTH -> rotateDirectionInCycle(direction, Direction.UP, Direction.EAST, Direction.DOWN, Direction.WEST);
+            case EAST -> rotateDirectionInCycle(direction, Direction.UP, Direction.NORTH, Direction.DOWN, Direction.SOUTH);
+            case WEST -> rotateDirectionInCycle(direction, Direction.UP, Direction.SOUTH, Direction.DOWN, Direction.NORTH);
+        };
+    }
+
+    /**
      * 按顺时针环形关系轮转四个方向的配置值。
      *
      * <p>调用方已经决定好视角对应的方向序列，这里只负责把旧值按环形顺序搬运到新方向上。</p>
@@ -137,6 +161,35 @@ public record FaceConfig(Map<Direction, FaceMode> modes) {
         target.put(second, firstMode);
         target.put(third, secondMode);
         target.put(fourth, thirdMode);
+    }
+
+    /**
+     * 在给定四方向环中旋转一个方向。
+     *
+     * <p>方向值和面配置值使用同一套“old first -> new second”的搬运规则。
+     * 不在当前旋转环中的方向就是旋转轴方向或其对向方向，应原样返回。</p>
+     *
+     * @param direction 原始方向。
+     * @param first 第一个环方向。
+     * @param second 第二个环方向。
+     * @param third 第三个环方向。
+     * @param fourth 第四个环方向。
+     * @return 旋转后的方向。
+     */
+    private static Direction rotateDirectionInCycle(Direction direction, Direction first, Direction second, Direction third, Direction fourth) {
+        if (direction == first) {
+            return second;
+        }
+        if (direction == second) {
+            return third;
+        }
+        if (direction == third) {
+            return fourth;
+        }
+        if (direction == fourth) {
+            return first;
+        }
+        return direction;
     }
 
     /**

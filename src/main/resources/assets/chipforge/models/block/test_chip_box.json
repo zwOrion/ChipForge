@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "particle": "chipforge:block/test_chip_box_side_texture",
+    "down": "chipforge:block/test_chip_box_bottom_texture",
+    "up": "chipforge:block/test_chip_box_top_texture",
+    "north": "chipforge:block/test_chip_box_front_texture",
+    "south": "chipforge:block/test_chip_box_back_texture",
+    "west": "chipforge:block/test_chip_box_side_texture",
+    "east": "chipforge:block/test_chip_box_side_texture"
+  }
+}

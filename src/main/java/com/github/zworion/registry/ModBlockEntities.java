@@ -2,6 +2,7 @@ package com.github.zworion.registry;
 
 import com.github.zworion.chip.block.LogicChipBlockEntity;
 import com.github.zworion.testblock.block.FrequencyTestBlockEntity;
+import com.github.zworion.testchip.block.TestChipBoxBlockEntity;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.neoforged.bus.api.IEventBus;
@@ -59,6 +60,16 @@ public final class ModBlockEntities {
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<FrequencyTestBlockEntity>> FREQUENCY_TEST_BLOCK = BLOCK_ENTITY_TYPES.register(
             "frequency_test_block",
             () -> new BlockEntityType<>(FrequencyTestBlockEntity::new, ModBlocks.FREQUENCY_TEST_BLOCK.get())
+    );
+
+    /**
+     * 测试芯片箱 BlockEntityType。
+     *
+     * <p>该类型只绑定测试芯片箱方块。实体不保存库存，仅作为菜单 stillValid 校验目标。</p>
+     */
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<TestChipBoxBlockEntity>> TEST_CHIP_BOX = BLOCK_ENTITY_TYPES.register(
+            "test_chip_box",
+            () -> new BlockEntityType<>(TestChipBoxBlockEntity::new, ModBlocks.TEST_CHIP_BOX.get())
     );
 
     /**

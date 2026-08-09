@@ -2,6 +2,7 @@ package com.github.zworion.registry;
 
 import com.github.zworion.chip.menu.ChipEditorMenu;
 import com.github.zworion.testblock.menu.FrequencyTestMenu;
+import com.github.zworion.testchip.menu.TestChipBoxMenu;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.inventory.MenuType;
 import net.neoforged.bus.api.IEventBus;
@@ -41,6 +42,16 @@ public final class ModMenus {
     public static final DeferredHolder<MenuType<?>, MenuType<FrequencyTestMenu>> FREQUENCY_TEST_BLOCK = MENU_TYPES.register(
             "frequency_test_block",
             () -> IMenuTypeExtension.create(FrequencyTestMenu::fromNetwork)
+    );
+
+    /**
+     * 测试芯片箱菜单类型。
+     *
+     * <p>该菜单没有容器槽位，只同步方块坐标，并通过专用 payload 申请取出预设芯片。</p>
+     */
+    public static final DeferredHolder<MenuType<?>, MenuType<TestChipBoxMenu>> TEST_CHIP_BOX = MENU_TYPES.register(
+            "test_chip_box",
+            () -> IMenuTypeExtension.create(TestChipBoxMenu::fromNetwork)
     );
 
     /**

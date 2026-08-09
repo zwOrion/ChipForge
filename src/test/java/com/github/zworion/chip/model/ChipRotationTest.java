@@ -1,9 +1,13 @@
 package com.github.zworion.chip.model;
 
 import com.github.zworion.logic.model.LogicGraph;
+import com.github.zworion.logic.model.PortRef;
+import com.github.zworion.logic.model.PortRefs;
+import com.github.zworion.logic.model.Wire;
 import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -52,15 +56,24 @@ class ChipRotationTest {
     }
 
     /**
-     * 验证芯片快照旋转时只改变六面配置，不改变其它静态字段。
+     * 验证芯片快照旋转时同步改变六面配置和外部 pin 引用，不改变其它静态字段。
      */
     @Test
-    void snapshotRotationKeepsOtherFields() {
+    void snapshotRotationKeepsOtherFieldsAndRotatesExternalPins() {
         FaceConfig originalFaces = FaceConfig.allDisabled()
                 .withMode(Direction.EAST, FaceMode.INPUT)
                 .withMode(Direction.WEST, FaceMode.OUTPUT);
+        LogicGraph originalGraph = new LogicGraph(
+                LogicGraph.CURRENT_SCHEMA_VERSION,
+                List.of(),
+                List.of(new Wire(
+                        "w1",
+                        PortRefs.externalPin(Direction.EAST),
+                        PortRefs.externalPin(Direction.WEST)
+                ))
+        );
         ChipSnapshot sealed = ChipSnapshot.newDraft(UUID.fromString("123e4567-e89b-12d3-a456-426614174000"), ChipTier.IRON)
-                .withDraftData("旋转测试", 3, originalFaces, LogicGraph.empty())
+                .withDraftData("旋转测试", 3, originalFaces, originalGraph)
                 .sealed(7);
 
         ChipSnapshot rotated = sealed.rotatedFaces(Direction.NORTH);
@@ -74,7 +87,8 @@ class ChipRotationTest {
         assertEquals(sealed.cureCount(), rotated.cureCount());
         assertEquals(sealed.lastSealedComplexity(), rotated.lastSealedComplexity());
         assertEquals(originalFaces.rotatedClockwiseAround(Direction.NORTH), rotated.faceConfig());
-        assertEquals(sealed.graph(), rotated.graph());
+        assertEquals(new PortRef("pin:up", "signal"), rotated.graph().wires().getFirst().from());
+        assertEquals(new PortRef("pin:down", "signal"), rotated.graph().wires().getFirst().to());
         assertTrue(rotated.burntMetadata().isEmpty());
     }
 

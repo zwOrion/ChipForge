@@ -37,6 +37,7 @@ public final class ModCreativeTabs {
                         output.accept(ModItems.IRON_LOGIC_CHIP.get());
                         output.accept(ModItems.GOLD_LOGIC_CHIP.get());
                         output.accept(ModItems.FREQUENCY_TEST_BLOCK.get());
+                        output.accept(ModItems.TEST_CHIP_BOX.get());
                         output.accept(ModItems.ARCHITECT_GOGGLES.get());
                         output.accept(ModItems.CHIP_ROTATION_TOOL.get());
                     })
