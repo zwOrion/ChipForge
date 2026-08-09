@@ -39,7 +39,6 @@ final class ChipItemDataTest {
 
             assertTrue(restored.isPresent(), definition.id());
             ChipSnapshot restoredSnapshot = restored.orElseThrow();
-            assertEquals(expected.chipId(), restoredSnapshot.chipId(), definition.id());
             assertEquals(ChipStatus.SEALED, restoredSnapshot.status(), definition.id());
             assertEquals(expected.tier(), restoredSnapshot.tier(), definition.id());
             assertEquals(expected.name(), restoredSnapshot.name(), definition.id());
@@ -47,6 +46,23 @@ final class ChipItemDataTest {
             assertFalse(restoredSnapshot.graph().wires().isEmpty(), definition.id());
             assertHasInputAndOutputFace(restoredSnapshot, definition.id());
         }
+    }
+
+    /**
+     * 校验同一测试芯片预设重复写入时不会生成随机身份字段。
+     *
+     * <p>测试芯片箱每次点击都会创建新的 ItemStack。如果写入过程夹带随机 UUID，即使逻辑图完全一致，
+     * Minecraft 也会把它们视为不同物品堆。这里固定“静态内容一致则 NBT 完全一致”的堆叠边界。</p>
+     */
+    @Test
+    void presetSnapshotWriteIsDeterministicWithoutInstanceIdentity() {
+        TestChipDefinition definition = TestChipCatalog.all().getFirst();
+
+        CompoundTag first = ChipNbtCodec.write(definition.snapshot());
+        CompoundTag second = ChipNbtCodec.write(definition.snapshot());
+
+        assertEquals(first, second);
+        assertFalse(first.contains("chipId"));
     }
 
     /**

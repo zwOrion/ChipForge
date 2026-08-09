@@ -18,7 +18,6 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -32,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class ChipNbtCodecTest {
     /**
-     * 草稿芯片写入再读取后，应保留身份、等级、名称、阈值、面配置和逻辑图。
+     * 草稿芯片写入再读取后，应保留等级、名称、阈值、面配置和逻辑图。
      */
     @Test
     void draftChipRoundTripKeepsStaticConfiguration() {
@@ -76,7 +75,6 @@ class ChipNbtCodecTest {
         assertEquals(ChipStatus.BURNT.serializedName(), tag.getStringOr(ChipNbtKeys.STATUS, ""));
         assertTrue(tag.contains(ChipNbtKeys.METADATA));
         assertFalse(tag.contains(ChipNbtKeys.SCHEMA_VERSION));
-        assertFalse(tag.contains(ChipNbtKeys.CHIP_ID));
         assertFalse(tag.contains(ChipNbtKeys.NAME));
         assertFalse(tag.contains(ChipNbtKeys.THRESHOLD));
         assertFalse(tag.contains(ChipNbtKeys.CURE_COUNT));
@@ -143,7 +141,7 @@ class ChipNbtCodecTest {
      * @return 可用于 NBT 往返测试的草稿芯片。
      */
     private static ChipSnapshot editableDraft() {
-        return ChipSnapshot.newDraft(UUID.fromString("123e4567-e89b-12d3-a456-426614174000"), ChipTier.IRON)
+        return ChipSnapshot.newDraft(ChipTier.IRON)
                 .withDraftData("NBT往返测试芯片", 8, faceConfig(), graph());
     }
 

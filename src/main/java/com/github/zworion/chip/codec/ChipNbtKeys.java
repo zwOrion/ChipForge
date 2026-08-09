@@ -17,11 +17,6 @@ public final class ChipNbtKeys {
     public static final String SCHEMA_VERSION = "schemaVersion";
 
     /**
-     * 芯片唯一 UUID 字段。
-     */
-    public static final String CHIP_ID = "chipId";
-
-    /**
      * 芯片等级字段。
      */
     public static final String TIER = "tier";

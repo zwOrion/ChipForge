@@ -10,7 +10,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * 芯片静态配置快照。
@@ -19,7 +18,6 @@ import java.util.UUID;
  * 它只描述静态配置和生命周期状态，不包含“最后活跃时间”“频率窗口”等运行时状态。</p>
  *
  * @param schemaVersion 芯片 NBT schema 版本。
- * @param chipId 芯片唯一身份；复制芯片必须生成新 UUID。
  * @param tier 芯片等级。
  * @param status 芯片生命周期状态。
  * @param name 玩家可编辑名称；空值会归一化为默认名称。
@@ -32,7 +30,6 @@ import java.util.UUID;
  */
 public record ChipSnapshot(
         int schemaVersion,
-        UUID chipId,
         ChipTier tier,
         ChipStatus status,
         String name,
@@ -76,7 +73,6 @@ public record ChipSnapshot(
         if (schemaVersion <= 0) {
             throw new IllegalArgumentException("schemaVersion must be positive");
         }
-        Objects.requireNonNull(chipId, "chipId");
         Objects.requireNonNull(tier, "tier");
         Objects.requireNonNull(status, "status");
         Objects.requireNonNull(burntMetadata, "burntMetadata");
@@ -96,7 +92,7 @@ public record ChipSnapshot(
             faceConfig = FaceConfig.allDisabled();
             graph = LogicGraph.empty();
         } else {
-            name = normalizeName(chipId, name);
+            name = normalizeName(tier, name);
             requireThresholdInRange(threshold);
             Objects.requireNonNull(faceConfig, "faceConfig");
             Objects.requireNonNull(graph, "graph");
@@ -117,29 +113,17 @@ public record ChipSnapshot(
     }
 
     /**
-     * 创建带随机 UUID 的草稿芯片。
+     * 创建草稿芯片。
      *
      * @param tier 芯片等级。
      * @return 新建草稿芯片快照。
      */
     public static ChipSnapshot newDraft(ChipTier tier) {
-        return newDraft(UUID.randomUUID(), tier);
-    }
-
-    /**
-     * 创建指定 UUID 的草稿芯片。
-     *
-     * @param chipId 芯片唯一身份。
-     * @param tier 芯片等级。
-     * @return 默认名称、默认阈值、六面禁用、空逻辑图的草稿快照。
-     */
-    public static ChipSnapshot newDraft(UUID chipId, ChipTier tier) {
         return new ChipSnapshot(
                 CURRENT_SCHEMA_VERSION,
-                chipId,
                 tier,
                 ChipStatus.DRAFT,
-                defaultName(chipId),
+                defaultName(tier),
                 DEFAULT_THRESHOLD,
                 0,
                 0,
@@ -152,16 +136,15 @@ public record ChipSnapshot(
     /**
      * 判断当前芯片是否仍是未被玩家修改过的原厂默认草稿。
      *
-     * <p>新放置的空芯片会生成随机 chipId 和默认名称，但这些字段只是 BlockEntity 内部身份，
-     * 不代表玩家已经编辑过芯片。挖掘掉落时可用该判断决定是否省略 NBT，让“完全没动过”的芯片继续与
-     * 合成得到的普通芯片堆叠。只要玩家保存过面配置、逻辑图、名称、阈值，或芯片已经固化/熔毁，
-     * 该方法都会返回 false，确保有意义的芯片数据不会丢失。</p>
+     * <p>新放置的空芯片只携带等级默认值，不写入随机身份。挖掘掉落时可用该判断决定是否省略 NBT，
+     * 让“完全没动过”的芯片继续与合成得到的普通芯片堆叠。只要玩家保存过面配置、逻辑图、名称、阈值，
+     * 或芯片已经固化/熔毁，该方法都会返回 false，确保有意义的芯片数据不会丢失。</p>
      *
      * @return 当前快照等价于新建默认草稿时返回 true。
      */
     public boolean isPristineDraft() {
         return status == ChipStatus.DRAFT
-                && name.equals(defaultName(chipId))
+                && name.equals(defaultName(tier))
                 && threshold == DEFAULT_THRESHOLD
                 && cureCount == 0
                 && lastSealedComplexity == 0
@@ -183,7 +166,6 @@ public record ChipSnapshot(
         ensureNotBurnt();
         return new ChipSnapshot(
                 schemaVersion,
-                chipId,
                 tier,
                 ChipStatus.DRAFT,
                 name,
@@ -209,7 +191,6 @@ public record ChipSnapshot(
         }
         return new ChipSnapshot(
                 schemaVersion,
-                chipId,
                 tier,
                 ChipStatus.SEALED,
                 name,
@@ -231,7 +212,6 @@ public record ChipSnapshot(
         requireTransition(ChipStatus.DRAFT);
         return new ChipSnapshot(
                 schemaVersion,
-                chipId,
                 tier,
                 ChipStatus.DRAFT,
                 name,
@@ -258,7 +238,6 @@ public record ChipSnapshot(
         ensureNotBurnt();
         return new ChipSnapshot(
                 schemaVersion,
-                chipId,
                 tier,
                 status,
                 name,
@@ -323,44 +302,7 @@ public record ChipSnapshot(
      */
     public ChipSnapshot burnt(BurnReason reason) {
         requireTransition(ChipStatus.BURNT);
-        return burntSnapshot(chipId, tier, lastSealedComplexity, reason);
-    }
-
-    /**
-     * 复制芯片并生成随机新身份。
-     *
-     * @return UUID 和默认名称已更新、固化次数归零的新快照。
-     */
-    public ChipSnapshot duplicateWithNewIdentity() {
-        return duplicateWithNewIdentity(UUID.randomUUID());
-    }
-
-    /**
-     * 复制芯片并指定新身份。
-     *
-     * @param newChipId 新芯片 UUID。
-     * @return 保留逻辑、等级、状态和玩家自定义名称，但固化次数归零的新快照。
-     */
-    public ChipSnapshot duplicateWithNewIdentity(UUID newChipId) {
-        ensureNotBurnt();
-        /*
-         * 如果原名称只是默认名称，则随新 UUID 生成新的默认名；
-         * 如果玩家手动改过名称，则保留玩家命名。
-         */
-        String duplicatedName = name.equals(defaultName(chipId)) ? defaultName(newChipId) : name;
-        return new ChipSnapshot(
-                CURRENT_SCHEMA_VERSION,
-                newChipId,
-                tier,
-                status,
-                duplicatedName,
-                threshold,
-                0,
-                lastSealedComplexity,
-                faceConfig,
-                graph,
-                Optional.empty()
-        );
+        return burntSnapshot(tier, lastSealedComplexity, reason);
     }
 
     /**
@@ -387,16 +329,14 @@ public record ChipSnapshot(
     /**
      * 创建熔毁芯片快照。
      *
-     * @param chipId 芯片 UUID。
      * @param tier 熔毁前芯片等级。
      * @param complexity 最后固化复杂度。
      * @param reason 熔毁原因。
      * @return 已清空逻辑数据、只保留 metadata 的 BURNT 快照。
      */
-    public static ChipSnapshot burntSnapshot(UUID chipId, ChipTier tier, int complexity, BurnReason reason) {
+    public static ChipSnapshot burntSnapshot(ChipTier tier, int complexity, BurnReason reason) {
         return new ChipSnapshot(
                 CURRENT_SCHEMA_VERSION,
-                chipId,
                 tier,
                 ChipStatus.BURNT,
                 "",
@@ -410,15 +350,14 @@ public record ChipSnapshot(
     }
 
     /**
-     * 根据 UUID 生成默认芯片名称。
+     * 根据芯片等级生成默认芯片名称。
      *
-     * @param chipId 芯片 UUID。
-     * @return 形如“芯片-4c5ef7”的默认名称。
+     * @param tier 芯片等级。
+     * @return 面向玩家的等级默认名称，例如“铜基芯片”。
      */
-    public static String defaultName(UUID chipId) {
-        Objects.requireNonNull(chipId, "chipId");
-        String compactId = chipId.toString().replace("-", "");
-        return "芯片-" + compactId.substring(0, 6);
+    public static String defaultName(ChipTier tier) {
+        Objects.requireNonNull(tier, "tier");
+        return tier.displayName();
     }
 
     /**
@@ -434,13 +373,13 @@ public record ChipSnapshot(
     /**
      * 归一化芯片名称。
      *
-     * @param chipId 芯片 UUID，用于生成默认名称。
+     * @param tier 芯片等级，用于生成默认名称。
      * @param name 玩家输入或 NBT 中读取到的名称。
      * @return 非空白名称；空白输入会转换为默认名称。
      */
-    private static String normalizeName(UUID chipId, String name) {
+    private static String normalizeName(ChipTier tier, String name) {
         if (name == null || name.isBlank()) {
-            return defaultName(chipId);
+            return defaultName(tier);
         }
         return name.trim();
     }
@@ -461,7 +400,7 @@ public record ChipSnapshot(
      */
     private void ensureNotBurnt() {
         if (status == ChipStatus.BURNT) {
-            throw new IllegalStateException("burnt chip cannot be modified or copied");
+            throw new IllegalStateException("burnt chip cannot be modified");
         }
     }
 

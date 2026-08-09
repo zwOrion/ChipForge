@@ -17,19 +17,18 @@ import com.github.zworion.testchip.model.TestChipCategory;
 import com.github.zworion.testchip.model.TestChipDefinition;
 import net.minecraft.core.Direction;
 
-import java.nio.charset.StandardCharsets;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * 测试芯片预设目录。
  *
- * <p>该目录是测试芯片箱服务端发放和客户端展示的唯一数据来源。每个预设使用稳定 ID 生成 UUID，
- * 因此同一预设在不同时间、不同玩家处取出的 ItemStack 具有一致 NBT，可以正常堆叠。</p>
+ * <p>该目录是测试芯片箱服务端发放和客户端展示的唯一数据来源。芯片快照不携带实例 UUID，
+ * 因此同一预设在不同时间、不同玩家处取出的 ItemStack 只要静态配置一致，就会拥有完全一致的 NBT
+ * 并自然堆叠。</p>
  */
 public final class TestChipCatalog {
     /**
@@ -245,7 +244,6 @@ public final class TestChipCatalog {
         String displayName = displayName(tier, langSuffix);
         ChipSnapshot snapshot = new ChipSnapshot(
                 ChipSnapshot.CURRENT_SCHEMA_VERSION,
-                stableUuid(id),
                 tier,
                 ChipStatus.SEALED,
                 displayName,
@@ -341,16 +339,6 @@ public final class TestChipCatalog {
         }
         modes.putAll(configured);
         return new FaceConfig(modes);
-    }
-
-    /**
-     * 根据预设 ID 生成稳定 UUID。
-     *
-     * @param id 预设 ID。
-     * @return 不随运行过程变化的 UUID。
-     */
-    private static UUID stableUuid(String id) {
-        return UUID.nameUUIDFromBytes(("chipforge:test-chip:" + id).getBytes(StandardCharsets.UTF_8));
     }
 
     /**

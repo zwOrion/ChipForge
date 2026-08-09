@@ -8,7 +8,6 @@ import net.minecraft.core.Direction;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
-import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -72,14 +71,13 @@ class ChipRotationTest {
                         PortRefs.externalPin(Direction.WEST)
                 ))
         );
-        ChipSnapshot sealed = ChipSnapshot.newDraft(UUID.fromString("123e4567-e89b-12d3-a456-426614174000"), ChipTier.IRON)
+        ChipSnapshot sealed = ChipSnapshot.newDraft(ChipTier.IRON)
                 .withDraftData("旋转测试", 3, originalFaces, originalGraph)
                 .sealed(7);
 
         ChipSnapshot rotated = sealed.rotatedFaces(Direction.NORTH);
 
         assertEquals(sealed.schemaVersion(), rotated.schemaVersion());
-        assertEquals(sealed.chipId(), rotated.chipId());
         assertEquals(sealed.tier(), rotated.tier());
         assertEquals(sealed.status(), rotated.status());
         assertEquals(sealed.name(), rotated.name());

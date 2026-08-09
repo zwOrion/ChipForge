@@ -58,7 +58,6 @@ class ChipBlockEntityStateTest {
     @Test
     void burntSnapshotKeepsMetadataButDoesNotRequireRecompute() {
         ChipSnapshot burnt = ChipSnapshot.burntSnapshot(
-                ChipSnapshot.newDraft(ChipTier.GOLD).chipId(),
                 ChipTier.GOLD,
                 12,
                 BurnReason.OVERCLOCK

@@ -2206,7 +2206,7 @@ public final class ChipEditorScreen extends AbstractContainerScreen<ChipEditorMe
     /**
      * 获取端口所属对象的可读名称。
      *
-     * <p>GUI 不展示内部 UUID，因为 UUID 只服务于持久化引用。玩家只需要知道端口属于哪个元件或哪个物理面。</p>
+     * <p>GUI 不展示图内 ownerId，因为这些 ID 只服务于连线引用。玩家只需要知道端口属于哪个元件或哪个物理面。</p>
      *
      * @param hit 端口命中结果。
      * @return 可读名称组件。

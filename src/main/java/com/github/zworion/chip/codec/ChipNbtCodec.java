@@ -17,7 +17,6 @@ import net.minecraft.world.level.storage.ValueInput;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * 芯片快照 NBT 编解码器。
@@ -104,7 +103,6 @@ public final class ChipNbtCodec {
     private static CompoundTag valueInputToTag(ValueInput input) {
         CompoundTag tag = new CompoundTag();
         tag.putInt(ChipNbtKeys.SCHEMA_VERSION, input.getIntOr(ChipNbtKeys.SCHEMA_VERSION, ChipNbtKeys.CURRENT_SCHEMA_VERSION));
-        tag.putString(ChipNbtKeys.CHIP_ID, input.getStringOr(ChipNbtKeys.CHIP_ID, ""));
         tag.putString(ChipNbtKeys.TIER, input.getStringOr(ChipNbtKeys.TIER, ""));
         tag.putString(ChipNbtKeys.STATUS, input.getStringOr(ChipNbtKeys.STATUS, ChipStatus.DRAFT.serializedName()));
         tag.putString(ChipNbtKeys.NAME, input.getStringOr(ChipNbtKeys.NAME, ""));
@@ -129,7 +127,6 @@ public final class ChipNbtCodec {
     private static CompoundTag writeNormal(ChipSnapshot chip) {
         CompoundTag tag = new CompoundTag();
         tag.putInt(ChipNbtKeys.SCHEMA_VERSION, chip.schemaVersion());
-        tag.putString(ChipNbtKeys.CHIP_ID, chip.chipId().toString());
         tag.putString(ChipNbtKeys.TIER, chip.tier().serializedName());
         tag.putString(ChipNbtKeys.STATUS, chip.status().serializedName());
         tag.putString(ChipNbtKeys.NAME, chip.name());
@@ -144,7 +141,7 @@ public final class ChipNbtCodec {
     /**
      * 写入熔毁芯片 NBT。
      *
-     * <p>这里刻意不写 chipId、schemaVersion、faces、graph、threshold、cureCount 等字段，
+     * <p>这里刻意不写 schemaVersion、faces、graph、threshold、cureCount 等字段，
      * 以满足“熔毁后只保留 status 和 metadata”的恢复阻断要求。</p>
      *
      * @param chip 熔毁芯片快照。
@@ -166,7 +163,6 @@ public final class ChipNbtCodec {
      */
     private static ChipSnapshot readNormal(CompoundTag tag, ChipStatus status) {
         int schemaVersion = tag.getIntOr(ChipNbtKeys.SCHEMA_VERSION, ChipNbtKeys.CURRENT_SCHEMA_VERSION);
-        UUID chipId = readUuid(tag);
         ChipTier tier = readTier(tag);
         String name = tag.getStringOr(ChipNbtKeys.NAME, "");
         int threshold = tag.getIntOr(ChipNbtKeys.THRESHOLD, ChipSnapshot.DEFAULT_THRESHOLD);
@@ -176,7 +172,6 @@ public final class ChipNbtCodec {
         LogicGraph graph = LogicGraphNbtCodec.read(tag.getCompoundOrEmpty(ChipNbtKeys.GRAPH));
         return new ChipSnapshot(
                 schemaVersion,
-                chipId,
                 tier,
                 status,
                 name,
@@ -197,7 +192,7 @@ public final class ChipNbtCodec {
      */
     private static ChipSnapshot readBurnt(CompoundTag tag) {
         BurntChipMetadata metadata = readBurntMetadata(tag.getCompoundOrEmpty(ChipNbtKeys.METADATA));
-        return ChipSnapshot.burntSnapshot(UUID.randomUUID(), metadata.tier(), metadata.complexity(), metadata.burnReason());
+        return ChipSnapshot.burntSnapshot(metadata.tier(), metadata.complexity(), metadata.burnReason());
     }
 
     /**
@@ -281,20 +276,6 @@ public final class ChipNbtCodec {
         String tierName = tag.getStringOr(ChipNbtKeys.TIER, "");
         return ChipTier.fromSerializedName(tierName)
                 .orElseThrow(() -> new IllegalArgumentException("未知芯片等级: " + tierName));
-    }
-
-    /**
-     * 读取芯片 UUID。
-     *
-     * @param tag 芯片根 NBT。
-     * @return 解码后的 UUID。
-     */
-    private static UUID readUuid(CompoundTag tag) {
-        String chipId = tag.getStringOr(ChipNbtKeys.CHIP_ID, "");
-        if (chipId.isBlank()) {
-            throw new IllegalArgumentException("芯片 NBT 缺少 chipId");
-        }
-        return UUID.fromString(chipId);
     }
 
     /**

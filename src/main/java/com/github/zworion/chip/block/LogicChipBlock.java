@@ -379,7 +379,7 @@ public final class LogicChipBlock extends BaseEntityBlock {
         }
         if (snapshot.isPristineDraft()) {
             /*
-             * 完全未编辑过的默认草稿不需要携带随机 chipId 和默认名称。
+             * 完全未编辑过的默认草稿不需要携带任何 BlockEntity 静态配置。
              * 省略 BlockEntity 数据后，它可以继续和合成出的空芯片正常堆叠。
              */
             popResource(level, pos, new ItemStack(this));
